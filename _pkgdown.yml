@@ -19,6 +19,8 @@ navbar:
           href: articles/intervals.html
         - text: Routine surveillance
           href: articles/surveillance.html
+        - text: Numbers for slides
+          href: articles/slides.html
         - text: BC population and geography data
           href: articles/bcdata.html
 
@@ -26,6 +28,7 @@ articles:
   - title: Reporting
     contents:
       - intervals
+      - slides
   - title: Surveillance
     contents:
       - surveillance
@@ -99,6 +102,19 @@ reference:
       - islh_dsr_ratio
       - islh_standard_population
       - islh_ci_poisson
+
+  - title: Numbers for slides and reports
+    desc: >
+      Add HSDA, Island Health and BC totals to local health area data, compare
+      an area with a reference in one row ready for a callout, and calculate
+      percent change, the gap between the highest and lowest areas, and
+      potential years of life lost.
+    contents:
+      - islh_add_totals
+      - islh_compare_reference
+      - islh_pct_change
+      - islh_disparity_ratio
+      - islh_pyll
 
   - title: Disclosure control
     desc: >

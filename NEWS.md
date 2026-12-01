@@ -1,5 +1,23 @@
 # islandepi (development version)
 
+## Numbers for slides and reports
+
+New helpers for the population health status update deck, which work with
+the slide figures in islandbrand.
+
+* `islh_add_totals()` rolls local health area rows up to their HSDAs and to
+  Island Health, and adds BC rows when you supply them. It stops when an LHA
+  is missing from a group, so a total is never quietly too small.
+* `islh_compare_reference()` compares a rate or proportion with a reference
+  in one row: both values, the ratio with its interval, the difference, a
+  `"higher"`, `"similar"` or `"lower"` direction, and a phrase for a callout.
+  With `nested = TRUE` it handles an area that is part of its reference, such
+  as Island Health within BC, by comparing the area with the rest of the
+  reference and converting the interval exactly.
+* `islh_pct_change()` gives percent change, `islh_disparity_ratio()` the
+  ratio of the highest to the lowest area, and `islh_pyll()` potential years
+  of life lost, with a rate when a population is given.
+
 ## Disclosure control
 
 * `islh_suppress_table()` with `complementary = TRUE` now also hides a

@@ -83,6 +83,9 @@ Record both package versions and `sessionInfo()` with every report.
 | Attach denominators with checked keys | `islh_join_denominator()` |
 | Crude or directly standardized rates | `islh_crude_rate()`, `islh_dsr_joined()`, `islh_dsr()` |
 | Compare two rates as a ratio | `islh_rate_ratio()`, `islh_dsr_ratio()` |
+| Add HSDA, Island Health and BC totals to LHA data | `islh_add_totals()` |
+| Compare an area with a reference for a slide callout | `islh_compare_reference()` |
+| Percent change, highest-to-lowest gap, years of life lost | `islh_pct_change()`, `islh_disparity_ratio()`, `islh_pyll()` |
 | Published standard populations | `islh_standard_population()` |
 | See which strata drive a standardized rate | `islh_dsr_detail()` |
 | Proportions and percentages | `islh_proportion()` |
