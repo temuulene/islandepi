@@ -53,6 +53,10 @@
   }
   parts <- lapply(cols, function(col) {
     value <- x[[col]]
+    # A factor is shown by its label, quoted like text.
+    if (is.factor(value)) {
+      value <- as.character(value)
+    }
     shown <- format(value)
     shown[is.na(value)] <- "NA"
     shown[!is.na(value) & is.character(value)] <- encodeString(

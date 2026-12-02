@@ -11,7 +11,8 @@ islh_bc_population(
   age_breaks = "five_year",
   age_labels = NULL,
   estimate_type = NULL,
-  expected_codes = NULL
+  expected_codes = NULL,
+  include_bc = FALSE
 )
 }
 \arguments{
@@ -34,6 +35,13 @@ refused. Choose explicitly when estimates and projections overlap.}
 must be present, such as the 14 Island Health LHA codes from your own
 roster. The download stops if any is missing, so a renamed, merged or
 dropped area is caught before a join quietly loses it.}
+
+\item{include_bc}{Also return British Columbia's provincial total, which
+the source publishes beside the areas. Its rows have \code{geography} of
+\code{"bc"}, a missing \code{geography_code} and \code{geography_name} of
+\code{"British Columbia"}. Use them as the \code{bc} rows of \code{\link[=islh_add_totals]{islh_add_totals()}}
+once summed to the same groups, so a comparison with BC needs no
+hand-built denominator.}
 }
 \value{
 A tibble with \code{geography}, \code{geography_code}, \code{geography_name},
@@ -70,5 +78,11 @@ return an infinite one. See the zero-denominator section of
 \examples{
 \dontrun{
 lha_population <- islh_bc_population("lha", years = 2021:2026)
+
+# With the provincial total, for comparisons with BC.
+with_bc <- islh_bc_population("lha", years = 2025, include_bc = TRUE)
+bc <- with_bc |>
+  dplyr::filter(geography == "bc") |>
+  dplyr::summarise(population = sum(population), .by = year)
 }
 }

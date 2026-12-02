@@ -62,6 +62,9 @@ examples, how leaving it out leads to wrong conclusions.
 | Calculate a Poisson count interval | `islh_ci_poisson()` | Data frame with lower and upper limits |
 | Calculate a directly standardized rate | `islh_dsr_joined()`, `islh_dsr()` | One-row data frame |
 | Compare two standardized rates | `islh_dsr_ratio()` | Ratio with Fay's F interval |
+| Add HSDA, Island Health and BC totals | `islh_add_totals()` | Long table with every level |
+| Compare an area with a reference for a slide | `islh_compare_reference()` | One row: values, ratio, direction, phrase |
+| Percent change, gap ratio, years of life lost | `islh_pct_change()`, `islh_disparity_ratio()`, `islh_pyll()` | Number or one row per group |
 | Get a published standard population | `islh_standard_population()` | Age bands with weights |
 | See which strata drive a standardized rate | `islh_dsr_detail()` | One row per stratum |
 | Hide small counts | `islh_suppress()` | Numeric or labelled character vector |

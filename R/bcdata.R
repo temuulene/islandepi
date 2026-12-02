@@ -125,6 +125,13 @@ islh_bc_sources <- function() {
 #'   roster. The download stops if any is missing, so a renamed, merged or
 #'   dropped area is caught before a join quietly loses it.
 #'
+#' @param include_bc Also return British Columbia's provincial total, which
+#'   the source publishes beside the areas. Its rows have `geography` of
+#'   `"bc"`, a missing `geography_code` and `geography_name` of
+#'   `"British Columbia"`. Use them as the `bc` rows of [islh_add_totals()]
+#'   once summed to the same groups, so a comparison with BC needs no
+#'   hand-built denominator.
+#'
 #' @return A tibble with `geography`, `geography_code`, `geography_name`,
 #'   `year`, `estimate_type`, `sex`, `age_group` and `population`.
 #' @export
@@ -132,6 +139,12 @@ islh_bc_sources <- function() {
 #' @examples
 #' \dontrun{
 #' lha_population <- islh_bc_population("lha", years = 2021:2026)
+#'
+#' # With the provincial total, for comparisons with BC.
+#' with_bc <- islh_bc_population("lha", years = 2025, include_bc = TRUE)
+#' bc <- with_bc |>
+#'   dplyr::filter(geography == "bc") |>
+#'   dplyr::summarise(population = sum(population), .by = year)
 #' }
 islh_bc_population <- function(
   geography = c("lha", "hsda"),
@@ -140,9 +153,11 @@ islh_bc_population <- function(
   age_breaks = "five_year",
   age_labels = NULL,
   estimate_type = NULL,
-  expected_codes = NULL
+  expected_codes = NULL,
+  include_bc = FALSE
 ) {
   geography <- match.arg(geography)
+  include_bc <- .islh_check_flag(include_bc, "include_bc")
   expected_codes <- .islh_check_expected_codes(expected_codes)
   .islh_require_packages("bcdata", "population data")
 
@@ -163,7 +178,8 @@ islh_bc_population <- function(
     age_breaks = age_breaks,
     age_labels = age_labels,
     estimate_type = estimate_type,
-    validate_age_coverage = TRUE
+    validate_age_coverage = TRUE,
+    include_bc = include_bc
   )
 
   attr(out, "bcdata_source") <- .islh_source_metadata(
@@ -176,7 +192,8 @@ islh_bc_population <- function(
       sex = sex,
       age_breaks = age_breaks,
       age_labels = age_labels,
-      estimate_type = estimate_type
+      estimate_type = estimate_type,
+      include_bc = include_bc
     )
   )
   .islh_check_roster(out$geography_code, expected_codes)
@@ -311,6 +328,7 @@ islh_bc_geography <- function(
   age_labels,
   estimate_type = NULL,
   validate_age_coverage = FALSE,
+  include_bc = FALSE,
   call = rlang::caller_env()
 ) {
   required <- c(
@@ -435,9 +453,11 @@ islh_bc_geography <- function(
         width = .env$code_width
       )
     ) |>
+    # The source puts British Columbia's total beside the areas, coded with
+    # zeros. It is left out unless asked for.
     dplyr::filter(
       .data[["Region.Type"]] == .env$expected_type,
-      !grepl("^0+$", .data$geography_code)
+      .env$include_bc | !grepl("^0+$", .data$geography_code)
     )
 
   if (!is.null(years)) {
@@ -499,10 +519,28 @@ islh_bc_geography <- function(
     }
   }
 
+  provincial <- grepl("^0+$", prepared$geography_code)
+  # Fail closed: if the source stops coding BC's total with zeros, or moves
+  # it, asking for it must not quietly return the areas alone.
+  if (include_bc && nrow(prepared) > 0L && !any(provincial)) {
+    .islh_abort(
+      c(
+        "The population resource has no British Columbia total row.",
+        i = "BC Stats codes the total with zeros in {.field Region}; the
+             source may have changed. Leave {.arg include_bc} as
+             {.code FALSE} and build the BC rows another way."
+      ),
+      call = call
+    )
+  }
   out <- prepared |>
     dplyr::transmute(
-      geography = .env$geography,
-      geography_code = .data$geography_code,
+      geography = ifelse(.env$provincial, "bc", .env$geography),
+      geography_code = ifelse(
+        .env$provincial,
+        NA_character_,
+        .data$geography_code
+      ),
       geography_name = as.character(.data[["Region.Name"]]),
       year = .data$year,
       estimate_type = as.character(.data$Type),
