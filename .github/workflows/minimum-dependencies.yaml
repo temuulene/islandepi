@@ -1,7 +1,7 @@
 # Checks the oldest versions DESCRIPTION promises, so the declared range is
 # tested rather than assumed. Each run tests one floor:
 #
-# * hard: the oldest R (4.1) with the hard dependencies at their declared
+# * hard: the oldest R (4.2) with the hard dependencies at their declared
 #   minimums. Optional packages are not installed; their tests skip.
 # * optional: the approved staff R (4.4.1) with current hard dependencies and
 #   the optional surveillance and bcdata packages at their declared minimums.
@@ -27,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - {os: ubuntu-22.04, r: '4.1', deps: hard}
+          - {os: ubuntu-22.04, r: '4.2', deps: hard}
           - {os: ubuntu-latest, r: '4.4.1', deps: optional}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -41,6 +41,8 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with:
           dependencies: ${{ matrix.config.deps == 'hard' && '"hard"' || '"all"' }}
+          install-pandoc: false
+          install-quarto: false
           extra-packages: |
             any::remotes
             any::testthat
@@ -49,12 +51,24 @@ jobs:
         shell: Rscript {0}
         run: |
           pin <- function(package, version) {
-            remotes::install_version(
-              package,
-              version = version,
-              upgrade = "never",
-              dependencies = FALSE
+            install <- function(repos) {
+              remotes::install_version(
+                package,
+                version = version,
+                repos = repos,
+                upgrade = "never",
+                dependencies = FALSE
+              )
+            }
+            try(install(getOption("repos")), silent = FALSE)
+            installed <- tryCatch(
+              as.character(packageVersion(package)),
+              error = function(e) ""
             )
+            if (installed != version) {
+              message("Retrying ", package, " ", version, " from CRAN archive.")
+              install("https://cran.r-project.org")
+            }
           }
           if (Sys.getenv("FLOOR") == "hard") {
             pin("dplyr", "1.1.4")
