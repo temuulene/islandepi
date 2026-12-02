@@ -363,3 +363,35 @@ test_that("a missing grouping value is a group, not a duplicate", {
   out <- islh_add_totals(both, area = lha, values = cases, by = site)
   expect_equal(sum(out$area_level == "Island Health"), 2L)
 })
+
+test_that("bc by columns convert only within R's integer range", {
+  data <- lha_table()
+  data$year <- as.integer(data$year)
+  out <- islh_add_totals(
+    data,
+    area = lha,
+    values = cases,
+    by = year,
+    bc = data.frame(year = c(2024, 2025), cases = 1)
+  )
+  expect_type(out$year, "integer")
+  expect_no_warning(
+    suppressMessages(islh_add_totals(
+      data,
+      area = lha,
+      values = cases,
+      by = year,
+      bc = data.frame(year = c(2024, 3e9), cases = 1)
+    ))
+  )
+  expect_error(
+    islh_add_totals(
+      data,
+      area = lha,
+      values = cases,
+      by = year,
+      bc = data.frame(year = factor("2024"), cases = 1)
+    ),
+    "factor"
+  )
+})

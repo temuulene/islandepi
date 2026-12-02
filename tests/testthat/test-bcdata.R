@@ -456,3 +456,23 @@ test_that("include_bc keeps the provincial total as a BC row", {
   expect_equal(sum(bc$population), sum(source$Total))
   expect_equal(nrow(with_bc) - nrow(areas), nrow(bc))
 })
+
+test_that("include_bc fails closed when the source has no BC total", {
+  raw <- utils::read.csv(
+    test_path("fixtures", "bc-lha-population.csv"),
+    check.names = FALSE
+  )
+  raw <- raw[raw$Region != 0, ]
+  expect_error(
+    islandepi:::.islh_tidy_bc_population(
+      raw,
+      "lha",
+      2025,
+      c("F", "M"),
+      "five_year",
+      NULL,
+      include_bc = TRUE
+    ),
+    "no British Columbia total"
+  )
+})

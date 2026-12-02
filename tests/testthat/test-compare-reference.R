@@ -240,14 +240,17 @@ test_that("a nested message names the rest of the reference", {
 test_that("a tiny real difference is not written as 0.0%", {
   out <- islh_compare_reference(1000400, 1e9, 1e6, 1e9, nested = FALSE)
   expect_equal(out$direction, "similar")
-  big <- islh_compare_reference(10004000, 1e10, 1e7, 1e10, nested = FALSE)
+  # A 0.04% difference on 100 million cases is clear (z about 2.8), so the
+  # phrase is tested end to end.
+  big <- islh_compare_reference(100040000, 1e10, 1e8, 1e10, nested = FALSE)
+  expect_equal(big$direction, "higher")
+  expect_equal(big$summary, "less than 0.1% higher than British Columbia")
   expect_equal(islandepi:::.islh_format_change(0.04, "%"), "less than 0.1%")
   expect_equal(islandepi:::.islh_format_change(0, "%"), "0.0%")
   expect_equal(
     islandepi:::.islh_format_change(c(9.94, 9.95, 1.99), "%"),
     c("9.9%", "10%", "2.0%")
   )
-  expect_true(is.character(big$summary))
 })
 
 test_that("rounding fixes binary error without moving real values", {
@@ -353,4 +356,27 @@ test_that("islh_pyll() handles the limit, offsets and denominators", {
   expect_error(islh_pyll(50, population = 0), "positive")
   expect_error(islh_pyll(1:3, population = 1:3), "sum\\(population\\)")
   expect_error(islh_pyll(50, age_offset = 1), "age_offset")
+})
+
+test_that("mixed levels are caught by short name and code, within groups", {
+  short <- data.frame(area = c("Comox Valley", "North Island"), v = 1:2)
+  expect_error(islh_disparity_ratio(short, v, area), "different levels")
+  coded <- data.frame(area = c("431", "43"), v = 1:2)
+  expect_error(islh_disparity_ratio(coded, v, area), "different levels")
+
+  # Each level compared within itself, in one call.
+  both <- data.frame(
+    area_level = rep(c("LHA", "HSDA"), each = 2),
+    area = c("Comox Valley", "Oceanside", "North Island", "Central Island"),
+    v = c(5, 10, 6, 9)
+  )
+  out <- islh_disparity_ratio(both, v, area, by = area_level)
+  expect_equal(out$ratio, c(2, 1.5))
+})
+
+test_that("the PYLL population hint covers line lists", {
+  expect_error(
+    islh_pyll(c(50, 60), population = c(1000, 1000)),
+    "unique\\(population\\)"
+  )
 })

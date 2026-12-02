@@ -520,6 +520,19 @@ islh_bc_geography <- function(
   }
 
   provincial <- grepl("^0+$", prepared$geography_code)
+  # Fail closed: if the source stops coding BC's total with zeros, or moves
+  # it, asking for it must not quietly return the areas alone.
+  if (include_bc && nrow(prepared) > 0L && !any(provincial)) {
+    .islh_abort(
+      c(
+        "The population resource has no British Columbia total row.",
+        i = "BC Stats codes the total with zeros in {.field Region}; the
+             source may have changed. Leave {.arg include_bc} as
+             {.code FALSE} and build the BC rows another way."
+      ),
+      call = call
+    )
+  }
   out <- prepared |>
     dplyr::transmute(
       geography = ifelse(.env$provincial, "bc", .env$geography),

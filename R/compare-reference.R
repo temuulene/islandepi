@@ -607,15 +607,32 @@ islh_disparity_ratio <- function(data, value, area, by = NULL) {
     ))
   }
   # Areas of different sizes make a meaningless gap: an HSDA against an LHA.
-  levels_present <- if ("area_level" %in% names(work)) {
-    unique(stats::na.omit(work$area_level))
-  } else {
-    character()
-  }
+  # The check is made within each group, so `by = area_level` can compare
+  # LHAs with LHAs and HSDAs with HSDAs in one call. HSDAs are recognized by
+  # name, short name or two-digit code.
   key <- tolower(trimws(areas))
-  is_hsda <- key %in% tolower(.islh_lha_roster$hsda_name)
+  hsda_keys <- tolower(c(
+    .islh_lha_roster$hsda_name,
+    sub(" Vancouver ", " ", .islh_lha_roster$hsda_name),
+    .islh_lha_roster$hsda_code
+  ))
+  is_hsda <- key %in% hsda_keys
   is_lha <- !is.na(.islh_match_lha(areas))
-  if (length(levels_present) > 1L || (any(is_hsda) && any(is_lha))) {
+  group <- .islh_key_ids(list(work), by_names)[[1]]
+  level <- if ("area_level" %in% names(work)) {
+    as.character(work$area_level)
+  } else {
+    rep(NA_character_, nrow(work))
+  }
+  mixed <- vapply(
+    split(seq_len(nrow(work)), group),
+    function(rows) {
+      length(unique(stats::na.omit(level[rows]))) > 1L ||
+        (any(is_hsda[rows]) && any(is_lha[rows]))
+    },
+    logical(1)
+  )
+  if (any(mixed)) {
     .islh_abort(c(
       "{.arg data} mixes areas of different levels, such as HSDAs and local
        health areas.",

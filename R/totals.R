@@ -459,6 +459,8 @@ islh_add_totals <- function(
 # without turning values missing. A factor keeps the data's levels, and a
 # value outside them is an error rather than a quiet NA.
 .islh_match_by_type <- function(x, template, col, call) {
+  # Named before any conversion, so a message reports the type as given.
+  given <- class(x)[1]
   if (is.factor(template)) {
     labels <- as.character(x)
     out <- factor(
@@ -491,7 +493,7 @@ islh_add_totals <- function(
       c(
         "{.field {col}} in {.arg bc} must be the same type as in
          {.arg data}.",
-        x = "It is {.cls {class(x)[1]}} in {.arg bc} and
+        x = "It is {.cls {given}} in {.arg bc} and
              {.cls {class(template)[1]}} in {.arg data}."
       ),
       call = call
@@ -499,9 +501,10 @@ islh_add_totals <- function(
   }
   # Whole numbers such as years keep the data's integer type, so the column
   # does not change type when the BC rows are added.
-  if (
-    is.integer(template) && is.double(x) && all(x == round(x), na.rm = TRUE)
-  ) {
+  # Only values that fit R's integer range are converted; anything else
+  # stays double rather than turning into NA with a warning.
+  fits <- is.finite(x) & x == round(x) & abs(x) <= .Machine$integer.max
+  if (is.integer(template) && is.double(x) && all(fits | is.na(x))) {
     x <- as.integer(x)
   }
   x

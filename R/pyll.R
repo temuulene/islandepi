@@ -40,8 +40,10 @@
 #'   each `age` as one death.
 #' @param limit Limit age. Deaths at or above it add no years.
 #' @param population Optional population younger than `limit`, for a rate:
-#'   one number. Inside [dplyr::summarise()], add it up first, as in
-#'   `population = sum(population)`.
+#'   one number. Inside [dplyr::summarise()], reduce the column to that
+#'   number first: `sum(population)` when each row is an age group's
+#'   population, but `unique(population)` when each death's row repeats its
+#'   area's population, where a sum would count it once per death.
 #' @param per Rate scale for `pyll_rate`.
 #' @param age_offset Years added to each age before the years lost are
 #'   counted: 0.5 for ages in completed years, to count from the middle of
@@ -134,8 +136,10 @@ islh_pyll <- function(
       .islh_abort(c(
         "{.arg population} must be one number: the population younger than
          {.arg limit}.",
-        i = "Inside {.fn dplyr::summarise}, add it up first, as in
-             {.code population = sum(population)}."
+        i = "Inside {.fn dplyr::summarise}, reduce it to one number first:
+             {.code sum(population)} for age-group rows, or
+             {.code unique(population)} when each death's row repeats its
+             area's population."
       ))
     }
     population <- .islh_check_scalar_positive(population, "population")

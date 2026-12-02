@@ -22,8 +22,10 @@ each \code{age} as one death.}
 \item{limit}{Limit age. Deaths at or above it add no years.}
 
 \item{population}{Optional population younger than \code{limit}, for a rate:
-one number. Inside \code{\link[dplyr:summarise]{dplyr::summarise()}}, add it up first, as in
-\code{population = sum(population)}.}
+one number. Inside \code{\link[dplyr:summarise]{dplyr::summarise()}}, reduce the column to that
+number first: \code{sum(population)} when each row is an age group's
+population, but \code{unique(population)} when each death's row repeats its
+area's population, where a sum would count it once per death.}
 
 \item{per}{Rate scale for \code{pyll_rate}.}
 
