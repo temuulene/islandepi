@@ -51,12 +51,24 @@ jobs:
         shell: Rscript {0}
         run: |
           pin <- function(package, version) {
-            remotes::install_version(
-              package,
-              version = version,
-              upgrade = "never",
-              dependencies = FALSE
+            install <- function(repos) {
+              remotes::install_version(
+                package,
+                version = version,
+                repos = repos,
+                upgrade = "never",
+                dependencies = FALSE
+              )
+            }
+            try(install(getOption("repos")), silent = FALSE)
+            installed <- tryCatch(
+              as.character(packageVersion(package)),
+              error = function(e) ""
             )
+            if (installed != version) {
+              message("Retrying ", package, " ", version, " from CRAN archive.")
+              install("https://cran.r-project.org")
+            }
           }
           if (Sys.getenv("FLOOR") == "hard") {
             pin("dplyr", "1.1.4")
