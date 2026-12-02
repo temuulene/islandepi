@@ -44,6 +44,11 @@ bc <- data.frame(year = 2025, cases = 26100, population = 5698430)
 health areas, and the BC row you supply. Rates come after, from the summed
 counts and populations, so an HSDA rate is not an average of LHA rates.
 
+BC's population needs no building by hand:
+`islh_bc_population("lha", include_bc = TRUE)` returns the provincial total
+beside the local health areas, as rows with `geography == "bc"`. Sum them to
+the same groups as your counts and pass them as `bc`.
+
 ```{r totals}
 table <- lha |>
   islh_add_totals(
@@ -136,6 +141,12 @@ islh_pct_change(value = 31, reference = 22)
 `islh_pyll()` adds up, for each death before age 75, the years between the
 age at death and 75. It returns one row, so it works in `summarise()`.
 
+Ages at death are usually in completed years: someone who died at 74 died,
+on average, at 74.5. `age_offset = 0.5` counts the years lost from that
+midpoint, as some published figures do; the default of 0 counts from the age
+as given, which adds half a year per death. Use the convention of any figures
+you compare with.
+
 ```{r pyll}
 deaths <- tibble(
   hsda = rep(c("North Vancouver Island", "South Vancouver Island"), each = 5),
@@ -143,7 +154,24 @@ deaths <- tibble(
 )
 
 deaths |>
-  summarise(islh_pyll(age), .by = hsda)
+  summarise(islh_pyll(age, age_offset = 0.5), .by = hsda)
 ```
 
-Give `population`, the population under 75, for a PYLL rate per 1,000.
+For a PYLL rate, give `population`: the population younger than 75, not the
+whole population. From `islh_lha_population`, that is the age groups below
+`"75-79"`:
+
+```{r pyll-rate}
+under_75 <- islh_lha_population |>
+  filter(age_group < "75-79", hsda == "North Vancouver Island") |>
+  summarise(population = sum(population)) |>
+  pull(population)
+
+deaths |>
+  filter(hsda == "North Vancouver Island") |>
+  summarise(islh_pyll(age, population = under_75, age_offset = 0.5))
+```
+
+The rate is crude. Island Health's population is older than BC's, so compare
+age-specific rates, or standardize by age, before saying one area's premature
+mortality is higher than another's.

@@ -8,15 +8,29 @@
 #'
 #' Give either one age per death, or ages with a count of deaths at each. For
 #' deaths counted in age groups, use each group's midpoint, such as 0.5 for
-#' under 1 and 7.5 for 5 to 9. An age in completed years can be given as it
-#' is, or plus 0.5 to stand for the middle of that year of age. Conventions
-#' differ, so say which you used in the methods, and use the same one when
-#' comparing with published figures.
+#' under 1 and 7.5 for 5 to 9.
+#'
+#' @section Ages in completed years:
+#'
+#' A death at age 74 in completed years happened somewhere between 74 and
+#' 75, on average at 74.5. Some published figures count the years lost from
+#' that midpoint: `75 - (74 + 0.5)`. With `age_offset = 0.5` this function
+#' does the same; with the default of 0, it counts `75 - 74`, and its total
+#' is higher by half a year for every death before the limit. Check the
+#' method notes of any figures you compare with, use the same convention,
+#' and say which you used.
+#'
+#' @section Rates and comparisons:
 #'
 #' The PYLL rate divides by the population younger than the limit, which is
-#' the population at risk of a death that counts. It is a crude rate. To
-#' compare areas with different age structures, standardize it by age, or
-#' compare the deaths and rates by age group.
+#' the population at risk of a death that counts. Do not divide by the whole
+#' population: with `islh_lha_population`, that is the age groups below
+#' `"75-79"`.
+#'
+#' The rate is crude, with no confidence interval. Island Health's
+#' population is older than BC's, so a crude PYLL rate compared between them
+#' mixes differences in premature mortality with differences in age. Compare
+#' age-specific rates, or standardize by age, before saying one is higher.
 #'
 #' The result is one row, so it works inside [dplyr::summarise()], with
 #' `.by` for one row per group.
@@ -25,12 +39,17 @@
 #' @param deaths Optional whole counts of deaths at each `age`. `NULL` counts
 #'   each `age` as one death.
 #' @param limit Limit age. Deaths at or above it add no years.
-#' @param population Optional population younger than `limit`, for a rate.
+#' @param population Optional population younger than `limit`, for a rate:
+#'   one number. Inside [dplyr::summarise()], add it up first, as in
+#'   `population = sum(population)`.
 #' @param per Rate scale for `pyll_rate`.
+#' @param age_offset Years added to each age before the years lost are
+#'   counted: 0.5 for ages in completed years, to count from the middle of
+#'   the year. See the section on ages in completed years.
 #'
 #' @return A one-row data frame with `deaths` (all deaths given),
-#'   `deaths_before_limit`, `pyll` (years), `limit`, and, when `population`
-#'   is given, `population`, `pyll_rate` and `per`.
+#'   `deaths_before_limit`, `pyll` (years), `limit`, `age_offset`, and, when
+#'   `population` is given, `population`, `pyll_rate` and `per`.
 #' @export
 #'
 #' @examples
@@ -58,10 +77,22 @@ islh_pyll <- function(
   deaths = NULL,
   limit = 75,
   population = NULL,
-  per = 1000
+  per = 1000,
+  age_offset = 0
 ) {
   limit <- .islh_check_scalar_positive(limit, "limit")
   per <- .islh_check_scalar_positive(per, "per")
+  if (
+    !is.numeric(age_offset) ||
+      length(age_offset) != 1L ||
+      is.na(age_offset) ||
+      age_offset < 0 ||
+      age_offset >= 1
+  ) {
+    .islh_abort(
+      "{.arg age_offset} must be one number from 0 up to 1, such as 0.5."
+    )
+  }
   if (!is.numeric(age) || is.factor(age)) {
     .islh_abort("{.arg age} must be numeric ages in years.")
   }
@@ -87,14 +118,26 @@ islh_pyll <- function(
     }
   }
 
+  # Which deaths count is decided on the age as given, so a death at 74 in
+  # completed years counts and one at 75 does not, whatever the offset.
   before <- age < limit
+  lost <- pmax(limit - (age[before] + age_offset), 0)
   out <- data.frame(
     deaths = sum(deaths),
     deaths_before_limit = sum(deaths[before]),
-    pyll = sum(deaths[before] * (limit - age[before])),
-    limit = limit
+    pyll = sum(deaths[before] * lost),
+    limit = limit,
+    age_offset = age_offset
   )
   if (!is.null(population)) {
+    if (is.numeric(population) && length(population) > 1L) {
+      .islh_abort(c(
+        "{.arg population} must be one number: the population younger than
+         {.arg limit}.",
+        i = "Inside {.fn dplyr::summarise}, add it up first, as in
+             {.code population = sum(population)}."
+      ))
+    }
     population <- .islh_check_scalar_positive(population, "population")
     out$population <- population
     out$pyll_rate <- out$pyll / population * per

@@ -4,7 +4,14 @@
 \alias{islh_pyll}
 \title{Potential years of life lost}
 \usage{
-islh_pyll(age, deaths = NULL, limit = 75, population = NULL, per = 1000)
+islh_pyll(
+  age,
+  deaths = NULL,
+  limit = 75,
+  population = NULL,
+  per = 1000,
+  age_offset = 0
+)
 }
 \arguments{
 \item{age}{Age at death in years, or the midpoint of each age group.}
@@ -14,14 +21,20 @@ each \code{age} as one death.}
 
 \item{limit}{Limit age. Deaths at or above it add no years.}
 
-\item{population}{Optional population younger than \code{limit}, for a rate.}
+\item{population}{Optional population younger than \code{limit}, for a rate:
+one number. Inside \code{\link[dplyr:summarise]{dplyr::summarise()}}, add it up first, as in
+\code{population = sum(population)}.}
 
 \item{per}{Rate scale for \code{pyll_rate}.}
+
+\item{age_offset}{Years added to each age before the years lost are
+counted: 0.5 for ages in completed years, to count from the middle of
+the year. See the section on ages in completed years.}
 }
 \value{
 A one-row data frame with \code{deaths} (all deaths given),
-\code{deaths_before_limit}, \code{pyll} (years), \code{limit}, and, when \code{population}
-is given, \code{population}, \code{pyll_rate} and \code{per}.
+\code{deaths_before_limit}, \code{pyll} (years), \code{limit}, \code{age_offset}, and, when
+\code{population} is given, \code{population}, \code{pyll_rate} and \code{per}.
 }
 \description{
 Potential years of life lost (PYLL) adds up, over every death before a
@@ -33,19 +46,37 @@ a death count does not. Canadian health indicators usually use a limit of
 \details{
 Give either one age per death, or ages with a count of deaths at each. For
 deaths counted in age groups, use each group's midpoint, such as 0.5 for
-under 1 and 7.5 for 5 to 9. An age in completed years can be given as it
-is, or plus 0.5 to stand for the middle of that year of age. Conventions
-differ, so say which you used in the methods, and use the same one when
-comparing with published figures.
+under 1 and 7.5 for 5 to 9.
+}
+\section{Ages in completed years}{
+
+
+A death at age 74 in completed years happened somewhere between 74 and
+75, on average at 74.5. Some published figures count the years lost from
+that midpoint: \code{75 - (74 + 0.5)}. With \code{age_offset = 0.5} this function
+does the same; with the default of 0, it counts \code{75 - 74}, and its total
+is higher by half a year for every death before the limit. Check the
+method notes of any figures you compare with, use the same convention,
+and say which you used.
+}
+
+\section{Rates and comparisons}{
+
 
 The PYLL rate divides by the population younger than the limit, which is
-the population at risk of a death that counts. It is a crude rate. To
-compare areas with different age structures, standardize it by age, or
-compare the deaths and rates by age group.
+the population at risk of a death that counts. Do not divide by the whole
+population: with \code{islh_lha_population}, that is the age groups below
+\code{"75-79"}.
+
+The rate is crude, with no confidence interval. Island Health's
+population is older than BC's, so a crude PYLL rate compared between them
+mixes differences in premature mortality with differences in age. Compare
+age-specific rates, or standardize by age, before saying one is higher.
 
 The result is one row, so it works inside \code{\link[dplyr:summarise]{dplyr::summarise()}}, with
 \code{.by} for one row per group.
 }
+
 \examples{
 # Simulated ages at death.
 islh_pyll(c(22, 47, 68, 81, 90))

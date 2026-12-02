@@ -110,7 +110,7 @@ test_that("islh_compare_reference() checks its inputs", {
   )
   expect_error(
     islh_compare_reference(1, 10, 2, 20, nested = FALSE, reference_name = 1),
-    "one string"
+    "non-empty string"
   )
 })
 
@@ -161,4 +161,196 @@ test_that("islh_pyll() adds years lost before the limit", {
   expect_error(islh_pyll(-1), "negative")
   expect_error(islh_pyll(50, deaths = 1:2), "same length")
   expect_error(islh_pyll(50, deaths = 0.5), "whole")
+})
+
+test_that("nested proportion ratios match the transformed Katz interval", {
+  out <- islh_compare_reference(
+    7320,
+    10000,
+    39180,
+    60000,
+    nested = TRUE,
+    type = "proportion"
+  )
+  # Island Health against the rest of the reference.
+  x <- 7320
+  nx <- 10000
+  z <- 39180 - 7320
+  nz <- 60000 - 10000
+  log_ratio <- log((x / nx) / (z / nz))
+  se <- sqrt(1 / x - 1 / nx + 1 / z - 1 / nz)
+  rest <- exp(log_ratio + c(-1, 1) * stats::qnorm(0.975) * se)
+  w <- nx / 60000
+  expect_equal(c(out$ratio_lower, out$ratio_upper), rest / (w * rest + 1 - w))
+  expect_equal(out$ratio, (7320 / 10000) / (39180 / 60000))
+})
+
+test_that("impossible proportion inputs stop", {
+  expect_error(
+    islh_compare_reference(0, 10, 0, 0, nested = FALSE, type = "proportion"),
+    "reference_population. must be positive"
+  )
+  expect_error(
+    islh_compare_reference(
+      5,
+      10,
+      120,
+      100,
+      nested = FALSE,
+      type = "proportion"
+    ),
+    "must not be larger"
+  )
+  expect_error(
+    islh_compare_reference(5, 10, 20, 20, nested = TRUE, type = "proportion"),
+    "more\\s+events than people"
+  )
+  both_full <- islh_compare_reference(
+    10,
+    10,
+    20,
+    20,
+    nested = FALSE,
+    type = "proportion"
+  )
+  expect_equal(c(both_full$ratio_lower, both_full$ratio_upper), c(1, 1))
+  expect_equal(both_full$direction, "similar")
+})
+
+test_that("rates with no cases, and lower areas, read sensibly", {
+  out <- islh_compare_reference(0, 1e5, 100, 1e5, nested = FALSE)
+  expect_equal(out$ratio, 0)
+  expect_equal(out$ratio_lower, 0)
+  expect_equal(out$direction, "lower")
+  expect_equal(out$summary, "100% lower than British Columbia")
+  none <- islh_compare_reference(5, 1e5, 0, 1e5, nested = FALSE)
+  expect_true(is.na(none$ratio))
+  expect_true(is.na(none$summary))
+  lower <- islh_compare_reference(300, 1e5, 25000, 5.7e6, nested = TRUE)
+  expect_match(lower$summary, "% lower than British Columbia$")
+})
+
+test_that("a nested message names the rest of the reference", {
+  expect_message(
+    islh_compare_reference(5, 10, 5, 20, nested = TRUE, type = "proportion"),
+    "rest of the reference"
+  )
+})
+
+test_that("a tiny real difference is not written as 0.0%", {
+  out <- islh_compare_reference(1000400, 1e9, 1e6, 1e9, nested = FALSE)
+  expect_equal(out$direction, "similar")
+  big <- islh_compare_reference(10004000, 1e10, 1e7, 1e10, nested = FALSE)
+  expect_equal(islandepi:::.islh_format_change(0.04, "%"), "less than 0.1%")
+  expect_equal(islandepi:::.islh_format_change(0, "%"), "0.0%")
+  expect_equal(
+    islandepi:::.islh_format_change(c(9.94, 9.95, 1.99), "%"),
+    c("9.9%", "10%", "2.0%")
+  )
+  expect_true(is.character(big$summary))
+})
+
+test_that("rounding fixes binary error without moving real values", {
+  round_half_up <- islandepi:::.islh_round_half_up
+  expect_equal(round_half_up(1.005 * 100, 0), 101)
+  expect_equal(round_half_up(0.25, 1), 0.3)
+  expect_equal(round_half_up(0.49999999, 0), 0)
+  expect_equal(round_half_up(9.94999999, 1), 9.9)
+  expect_equal(round_half_up(-0.25, 1), -0.3)
+})
+
+test_that("a blank reference name is refused", {
+  expect_error(
+    islh_compare_reference(1, 10, 2, 20, nested = FALSE, reference_name = " "),
+    "non-empty"
+  )
+})
+
+test_that("islh_disparity_ratio() handles names, ties, gaps and levels", {
+  rates <- data.frame(area = c("A", "B", "C"), highest = c(10, 10, 30))
+  out <- islh_disparity_ratio(rates, value = highest, area = area)
+  expect_equal(out$lowest_area, "A, B")
+  expect_equal(out$lowest, 10)
+  expect_equal(out$ratio, 3)
+
+  expect_message(
+    single <- islh_disparity_ratio(
+      data.frame(area = c("A", "B"), v = c(5, NA)),
+      v,
+      area
+    ),
+    "fewer than two"
+  )
+  expect_true(is.na(single$ratio))
+  expect_equal(single$n_areas, 1L)
+
+  empty_year <- data.frame(
+    year = c(1, 1, 2, 2),
+    area = c("A", "B"),
+    v = c(1, 2, NA, NA)
+  )
+  out <- suppressMessages(islh_disparity_ratio(empty_year, v, area, by = year))
+  expect_equal(nrow(out), 2L)
+  expect_equal(out$n_areas, c(2L, 0L))
+
+  expect_error(
+    islh_disparity_ratio(data.frame(area = c("A", NA), v = 1:2), v, area),
+    "missing or blank"
+  )
+  expect_error(
+    islh_disparity_ratio(data.frame(area = c("A", "A"), v = 1:2), v, area),
+    "more than one row"
+  )
+  expect_error(
+    islh_disparity_ratio(data.frame(area = c("A", "B"), v = c(-1, 2)), v, area),
+    "negative"
+  )
+  expect_error(
+    islh_disparity_ratio(
+      data.frame(area = c("A", "B"), v = c(Inf, 2)),
+      v,
+      area
+    ),
+    "finite"
+  )
+  expect_error(
+    islh_disparity_ratio(data.frame(year = 1, v = 1), v, year, by = year),
+    "cannot be both"
+  )
+  mixed <- data.frame(
+    area = c("Comox Valley", "North Vancouver Island"),
+    v = 1:2
+  )
+  expect_error(islh_disparity_ratio(mixed, v, area), "different levels")
+  levelled <- data.frame(
+    area = c("A", "B"),
+    area_level = c("LHA", "HSDA"),
+    v = 1:2
+  )
+  expect_error(islh_disparity_ratio(levelled, v, area), "different levels")
+})
+
+test_that("islh_pct_change() handles signs, gaps and missing arguments", {
+  expect_true(is.na(islh_pct_change(5, -2)))
+  expect_true(is.na(islh_pct_change(NA_real_, 2)))
+  expect_true(is.na(islh_pct_change(5, NA_real_)))
+  expect_error(islh_pct_change(Inf, 2), "finite")
+  expect_identical(islh_pct_change(numeric(0), numeric(0)), numeric(0))
+  value <- 99
+  expect_error(islh_pct_change(reference = 2))
+})
+
+test_that("islh_pyll() handles the limit, offsets and denominators", {
+  expect_equal(islh_pyll(75)$pyll, 0)
+  expect_equal(islh_pyll(75)$deaths_before_limit, 0)
+  expect_equal(islh_pyll(0)$pyll, 75)
+  expect_equal(islh_pyll(numeric(0))$deaths, 0)
+  expect_equal(islh_pyll(c(80, 90))$pyll, 0)
+  expect_equal(islh_pyll(60, limit = 70)$pyll, 10)
+  expect_equal(islh_pyll(74, age_offset = 0.5)$pyll, 0.5)
+  rate <- islh_pyll(c(50, 60), population = 2000, per = 100000)
+  expect_equal(rate$pyll_rate, 40 / 2000 * 100000)
+  expect_error(islh_pyll(50, population = 0), "positive")
+  expect_error(islh_pyll(1:3, population = 1:3), "sum\\(population\\)")
+  expect_error(islh_pyll(50, age_offset = 1), "age_offset")
 })

@@ -35,10 +35,11 @@ and \code{values} columns, one row per \code{by} group. Other columns are droppe
 section.}
 }
 \value{
-A data frame with the \code{by} columns, then the \code{area} column
-holding area names for every row, \code{area_code} (the LHA or HSDA code, or
-missing for Island Health and BC), \code{area_level} (\code{"LHA"}, \code{"HSDA"},
-\code{"Island Health"} or \code{"British Columbia"}), and the \code{values} columns.
+A data frame with the \code{by} columns, then the column selected by
+\code{area}, under its own name, holding area names for every row,
+\code{area_code} (the LHA or HSDA code, or missing for Island Health and
+BC), \code{area_level} (\code{"LHA"}, \code{"HSDA"}, \code{"Island Health"} or
+\code{"British Columbia"}), and the \code{values} columns.
 Rows run LHAs, then HSDAs, then Island Health, then BC. Other columns are
 dropped, because they cannot be added up.
 }

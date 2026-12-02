@@ -104,10 +104,11 @@
 #' @param complete Require every LHA in every group. See the completeness
 #'   section.
 #'
-#' @return A data frame with the `by` columns, then the `area` column
-#'   holding area names for every row, `area_code` (the LHA or HSDA code, or
-#'   missing for Island Health and BC), `area_level` (`"LHA"`, `"HSDA"`,
-#'   `"Island Health"` or `"British Columbia"`), and the `values` columns.
+#' @return A data frame with the `by` columns, then the column selected by
+#'   `area`, under its own name, holding area names for every row,
+#'   `area_code` (the LHA or HSDA code, or missing for Island Health and
+#'   BC), `area_level` (`"LHA"`, `"HSDA"`, `"Island Health"` or
+#'   `"British Columbia"`), and the `values` columns.
 #'   Rows run LHAs, then HSDAs, then Island Health, then BC. Other columns are
 #'   dropped, because they cannot be added up.
 #' @export
@@ -169,14 +170,22 @@ islh_add_totals <- function(
   if (area_name %in% by_names) {
     .islh_abort("{.arg by} must not include the {.arg area} column.")
   }
-  .islh_surv_check_reserved(by_names, c("area_code", "area_level"))
+  # The result adds `area_code` and `area_level`, and the work below uses
+  # `.islh_` columns, so no selected column may already have those names.
+  selected <- c(area_name, by_names, value_names)
+  clash <- selected[
+    selected %in% c("area_code", "area_level") | startsWith(selected, ".islh_")
+  ]
+  if (length(clash) > 0L) {
+    .islh_abort(c(
+      "{.field {clash}} {?is a name/are names} the result uses.",
+      i = "The result adds {.field area_code} and {.field area_level}.
+           Rename {cli::qty(clash)}{?this column/these columns} first, for
+           example with {.code dplyr::rename()}."
+    ))
+  }
   for (col in value_names) {
-    if (!is.numeric(data[[col]])) {
-      .islh_abort(
-        "{.field {col}} must be numeric to be added up, not
-         {.cls {class(data[[col]])[1]}}."
-      )
-    }
+    .islh_check_total_values(data[[col]], col)
   }
 
   work <- as.data.frame(data)[c(by_names, area_name, value_names)]
@@ -186,7 +195,7 @@ islh_add_totals <- function(
     .islh_abort(c(
       "{.arg area} must hold Island Health local health area codes or
        names.",
-      x = "{cli::qty(unknown)}Not recognized: {.val {unknown}}.",
+      x = "Not recognized: {.val {unknown}}.",
       i = "HSDA, Island Health or BC rows already in {.arg data} would be
            counted twice. Remove them first."
     ))
@@ -194,7 +203,7 @@ islh_add_totals <- function(
   roster <- .islh_lha_roster[row, , drop = FALSE]
   work$.islh_lha <- roster$lha_code
   work$.islh_hsda <- roster$hsda_code
-  if (anyDuplicated(work[c(by_names, ".islh_lha")])) {
+  if (any(.islh_key_duplicated(work, c(by_names, ".islh_lha")))) {
     .islh_abort(c(
       "{.arg data} has more than one row for some LHAs within a {.arg by}
        group.",
@@ -208,19 +217,29 @@ islh_add_totals <- function(
   }
 
   # Sums within each `by` group, keeping groups in order of appearance and a
-  # missing grouping value as a group of its own.
+  # missing grouping value as a group of its own. Values are added as
+  # doubles: large integer sums, such as person-days over several years,
+  # overflow R's 32-bit integers to NA.
   sum_rows <- function(rows) {
     as.data.frame(dplyr::summarise(
       rows,
-      dplyr::across(tidyselect::all_of(value_names), sum),
+      dplyr::across(
+        tidyselect::all_of(value_names),
+        function(x) sum(as.numeric(x))
+      ),
       .by = tidyselect::all_of(by_names)
     ))
   }
 
+  # Areas are staged in `.islh_` columns and renamed at the end, so no
+  # caller's column is overwritten on the way.
   lha_out <- work[c(by_names, value_names)]
-  lha_out$area <- roster$lha_name
-  lha_out$area_code <- roster$lha_code
-  lha_out$area_level <- "LHA"
+  for (col in value_names) {
+    lha_out[[col]] <- as.numeric(lha_out[[col]])
+  }
+  lha_out$.islh_area <- roster$lha_name
+  lha_out$.islh_area_code <- roster$lha_code
+  lha_out$.islh_area_level <- "LHA"
   pieces <- list(lha_out)
 
   if ("hsda" %in% levels) {
@@ -229,11 +248,11 @@ islh_add_totals <- function(
       lapply(split(work, work$.islh_hsda), function(rows) {
         summed <- sum_rows(rows)
         code <- rows$.islh_hsda[1]
-        summed$area <- .islh_lha_roster$hsda_name[
+        summed$.islh_area <- .islh_lha_roster$hsda_name[
           match(code, .islh_lha_roster$hsda_code)
         ]
-        summed$area_code <- code
-        summed$area_level <- "HSDA"
+        summed$.islh_area_code <- code
+        summed$.islh_area_level <- "HSDA"
         summed
       })
     )
@@ -241,28 +260,57 @@ islh_add_totals <- function(
   }
   if ("island_health" %in% levels) {
     islh_out <- sum_rows(work)
-    islh_out$area <- "Island Health"
-    islh_out$area_code <- NA_character_
-    islh_out$area_level <- "Island Health"
+    islh_out$.islh_area <- "Island Health"
+    islh_out$.islh_area_code <- NA_character_
+    islh_out$.islh_area_level <- "Island Health"
     pieces <- c(pieces, list(islh_out))
   }
   if (!is.null(bc)) {
-    pieces <- c(pieces, list(.islh_bc_totals(bc, by_names, value_names)))
+    pieces <- c(
+      pieces,
+      list(.islh_bc_totals(bc, work, by_names, value_names))
+    )
   }
 
-  out <- do.call(
-    rbind,
-    lapply(pieces, function(piece) {
-      piece <- as.data.frame(piece)
-      piece[c(by_names, "area", "area_code", "area_level", value_names)]
-    })
+  staged <- c(".islh_area", ".islh_area_code", ".islh_area_level")
+  out <- dplyr::bind_rows(lapply(pieces, function(piece) {
+    as.data.frame(piece)[c(by_names, staged, value_names)]
+  }))
+  names(out)[match(staged, names(out))] <- c(
+    area_name,
+    "area_code",
+    "area_level"
   )
-  names(out)[names(out) == "area"] <- area_name
+  out <- as.data.frame(out)
   rownames(out) <- NULL
   if (inherits(data, "tbl_df")) {
     out <- dplyr::as_tibble(out)
   }
   out
+}
+
+# A column to add up: numeric and finite. Missing values are allowed and
+# make their totals missing.
+.islh_check_total_values <- function(
+  x,
+  col,
+  arg = "data",
+  call = rlang::caller_env()
+) {
+  if (!is.numeric(x)) {
+    .islh_abort(
+      "{.field {col}} in {.arg {arg}} must be numeric to be added up, not
+       {.cls {class(x)[1]}}.",
+      call = call
+    )
+  }
+  if (any(is.infinite(x))) {
+    .islh_abort(
+      "{.field {col}} in {.arg {arg}} must not contain infinite values.",
+      call = call
+    )
+  }
+  invisible(x)
 }
 
 .islh_check_complete_lhas <- function(
@@ -272,42 +320,23 @@ islh_add_totals <- function(
   call = rlang::caller_env()
 ) {
   roster <- .islh_lha_roster
-  group_id <- if (length(by_names) == 0L) {
-    rep(1L, nrow(work))
-  } else {
-    dplyr::group_indices(dplyr::group_by(
-      work,
-      dplyr::across(tidyselect::all_of(by_names))
-    ))
-  }
+  group_id <- .islh_key_ids(list(work), by_names)[[1]]
   problems <- character()
   for (g in unique(group_id)) {
-    have <- work$.islh_lha[group_id == g]
+    rows <- which(group_id == g)
+    have <- work$.islh_lha[rows]
     # Island Health needs all 14; an HSDA total needs its own LHAs.
     want <- if ("island_health" %in% levels) {
       roster$lha_code
     } else {
-      present <- work$.islh_hsda[group_id == g]
-      roster$lha_code[roster$hsda_code %in% present]
+      roster$lha_code[roster$hsda_code %in% work$.islh_hsda[rows]]
     }
     missing <- setdiff(want, have)
     if (length(missing) > 0L) {
       label <- if (length(by_names) == 0L) {
         "The data"
       } else {
-        first <- which(group_id == g)[1]
-        paste(
-          paste0(
-            by_names,
-            " = ",
-            vapply(
-              by_names,
-              function(col) as.character(work[[col]][first]),
-              character(1)
-            )
-          ),
-          collapse = ", "
-        )
+        .islh_key_labels(work[rows[1], , drop = FALSE], by_names)
       }
       names_missing <- roster$lha_name[match(missing, roster$lha_code)]
       line <- paste0(label, ": ", paste(names_missing, collapse = ", "))
@@ -318,13 +347,14 @@ islh_add_totals <- function(
   }
   if (length(problems) > 0L) {
     shown <- utils::head(problems, 5L)
+    more <- length(problems) - 5L
     .islh_abort(
       c(
         "Some groups are missing local health areas, so their totals would
          be too small.",
         stats::setNames(shown, rep("x", length(shown))),
-        if (length(problems) > 5L) {
-          c(i = "And {length(problems) - 5} more group{?s}.")
+        if (more > 0L) {
+          c(i = "And {more} more group{?s}.")
         },
         i = "Add the missing LHAs with a count of zero, or use
              {.code complete = FALSE} to add up the LHAs present."
@@ -335,14 +365,23 @@ islh_add_totals <- function(
   invisible(TRUE)
 }
 
+# The BC rows, checked against `data`: the same columns, numeric finite
+# values, one row per group, `by` values of the same types, and groups that
+# match the data's. BC rows for groups the data do not have are left out,
+# and a data group with no BC row is reported, so a figure is never quietly
+# missing its comparator.
 .islh_bc_totals <- function(
   bc,
+  work,
   by_names,
   value_names,
   call = rlang::caller_env()
 ) {
   if (!is.data.frame(bc)) {
     .islh_abort("{.arg bc} must be a data frame.", call = call)
+  }
+  if (nrow(bc) == 0L) {
+    .islh_abort("{.arg bc} must contain at least one row.", call = call)
   }
   missing <- setdiff(c(by_names, value_names), names(bc))
   if (length(missing) > 0L) {
@@ -355,20 +394,115 @@ islh_add_totals <- function(
     )
   }
   bc <- as.data.frame(bc)[c(by_names, value_names)]
-  if (length(by_names) > 0L && anyDuplicated(bc[by_names])) {
-    .islh_abort(
-      "{.arg bc} must have one row per {.arg by} group.",
-      call = call
-    )
+  for (col in value_names) {
+    .islh_check_total_values(bc[[col]], col, arg = "bc", call = call)
+    bc[[col]] <- as.numeric(bc[[col]])
   }
-  if (length(by_names) == 0L && nrow(bc) != 1L) {
-    .islh_abort(
-      "{.arg bc} must have one row when there is no {.arg by}.",
-      call = call
-    )
+  if (length(by_names) == 0L) {
+    if (nrow(bc) != 1L) {
+      .islh_abort(
+        "{.arg bc} must have one row when there is no {.arg by}.",
+        call = call
+      )
+    }
+  } else {
+    for (col in by_names) {
+      bc[[col]] <- .islh_match_by_type(bc[[col]], work[[col]], col, call)
+    }
+    if (any(.islh_key_duplicated(bc, by_names))) {
+      .islh_abort(
+        "{.arg bc} must have one row per {.arg by} group.",
+        call = call
+      )
+    }
+    in_data <- !is.na(.islh_key_match(bc, work, by_names))
+    if (any(!in_data)) {
+      .islh_inform(
+        "{sum(!in_data)} row{?s} of {.arg bc} match{?es/} no {.arg by} group
+         in {.arg data} and {?is/are} left out."
+      )
+      bc <- bc[in_data, , drop = FALSE]
+    }
+    groups <- work[
+      !.islh_key_duplicated(work, by_names),
+      by_names,
+      drop = FALSE
+    ]
+    without <- is.na(.islh_key_match(groups, bc, by_names))
+    if (any(without)) {
+      labels <- .islh_key_labels(groups[without, , drop = FALSE], by_names)
+      shown <- paste(utils::head(labels, 3L), collapse = "; ")
+      if (length(labels) > 3L) {
+        shown <- paste0(shown, "; ...")
+      }
+      # Shown as cli text, so braces in a group value must be escaped.
+      shown <- gsub(
+        "}",
+        "}}",
+        gsub("{", "{{", shown, fixed = TRUE),
+        fixed = TRUE
+      )
+      .islh_inform(c(
+        "{sum(without)} {.arg by} group{?s} in {.arg data} {?has/have} no BC
+         row, so {?it has/they have} no BC total.",
+        i = shown
+      ))
+    }
   }
-  bc$area <- "British Columbia"
-  bc$area_code <- NA_character_
-  bc$area_level <- "British Columbia"
+  bc$.islh_area <- rep("British Columbia", nrow(bc))
+  bc$.islh_area_code <- rep(NA_character_, nrow(bc))
+  bc$.islh_area_level <- rep("British Columbia", nrow(bc))
   bc
+}
+
+# A `by` column in `bc` made the same type as in `data`, so rows bind
+# without turning values missing. A factor keeps the data's levels, and a
+# value outside them is an error rather than a quiet NA.
+.islh_match_by_type <- function(x, template, col, call) {
+  if (is.factor(template)) {
+    labels <- as.character(x)
+    out <- factor(
+      labels,
+      levels = levels(template),
+      ordered = is.ordered(template)
+    )
+    bad <- unique(labels[!is.na(labels) & is.na(out)])
+    if (length(bad) > 0L) {
+      .islh_abort(
+        c(
+          "{.field {col}} in {.arg bc} has values that are not levels of
+           {.field {col}} in {.arg data}.",
+          x = "Not found: {.val {bad}}."
+        ),
+        call = call
+      )
+    }
+    return(out)
+  }
+  if (is.factor(x)) {
+    x <- as.character(x)
+  }
+  same <- (is.numeric(template) && is.numeric(x)) ||
+    (is.character(template) && is.character(x)) ||
+    (is.logical(template) && is.logical(x)) ||
+    identical(class(template), class(x))
+  if (!same) {
+    .islh_abort(
+      c(
+        "{.field {col}} in {.arg bc} must be the same type as in
+         {.arg data}.",
+        x = "It is {.cls {class(x)[1]}} in {.arg bc} and
+             {.cls {class(template)[1]}} in {.arg data}."
+      ),
+      call = call
+    )
+  }
+  # Whole numbers such as years keep the data's integer type, so the column
+  # does not change type when the BC rows are added.
+  if (
+    is.integer(template) && is.double(x) && all(x == round(x), na.rm = TRUE)
+  ) {
+    x <- as.integer(x)
+  }
+  x
 }

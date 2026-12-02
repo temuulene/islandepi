@@ -424,3 +424,35 @@ test_that("projections are requested explicitly and missing codes stop", {
     class = "islh_error"
   )
 })
+
+test_that("include_bc keeps the provincial total as a BC row", {
+  raw <- utils::read.csv(
+    test_path("fixtures", "bc-lha-population.csv"),
+    check.names = FALSE
+  )
+  areas <- islandepi:::.islh_tidy_bc_population(
+    raw,
+    "lha",
+    2025,
+    c("F", "M"),
+    "five_year",
+    NULL
+  )
+  expect_false("bc" %in% areas$geography)
+  with_bc <- islandepi:::.islh_tidy_bc_population(
+    raw,
+    "lha",
+    2025,
+    c("F", "M"),
+    "five_year",
+    NULL,
+    include_bc = TRUE
+  )
+  bc <- with_bc[with_bc$geography == "bc", ]
+  expect_equal(unique(bc$geography_name), "British Columbia")
+  expect_true(all(is.na(bc$geography_code)))
+  # The source also has a total-sex row, "T", which F and M add up to.
+  source <- raw[raw$Region == 0 & raw$Year == 2025 & raw$Gender != "T", ]
+  expect_equal(sum(bc$population), sum(source$Total))
+  expect_equal(nrow(with_bc) - nrow(areas), nrow(bc))
+})

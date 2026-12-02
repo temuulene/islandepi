@@ -41,6 +41,8 @@ to 100,000 for a rate and 1 for a proportion.}
 \value{
 A data frame with one row per comparison:
 \itemize{
+\item \code{cases}, \code{population}, \code{reference_cases}, \code{reference_population}: the
+inputs, recycled to one row each.
 \item \code{value}, \code{lower}, \code{upper}: the area's rate or proportion and its
 interval.
 \item \code{reference_value}: the reference's rate or proportion.
@@ -96,7 +98,8 @@ Wilson interval from \code{\link[=islh_proportion]{islh_proportion()}} for a pro
 and fixed denominators.
 \item The proportion ratio interval is the Katz log interval. It is missing
 when either group has no events, since a ratio with a zero has no
-log-scale interval.
+log-scale interval. Katz gives a group at 100\% no variance, so when both
+proportions are 100\% the interval is exactly 1 to 1; report the counts.
 }
 
 \code{direction} is \code{"higher"} or \code{"lower"} when the ratio's interval excludes

@@ -36,7 +36,8 @@
 #'   and fixed denominators.
 #' * The proportion ratio interval is the Katz log interval. It is missing
 #'   when either group has no events, since a ratio with a zero has no
-#'   log-scale interval.
+#'   log-scale interval. Katz gives a group at 100% no variance, so when both
+#'   proportions are 100% the interval is exactly 1 to 1; report the counts.
 #'
 #' `direction` is `"higher"` or `"lower"` when the ratio's interval excludes
 #' 1, and `"similar"` when it includes 1. `"similar"` means the data do not
@@ -64,6 +65,8 @@
 #' @param reference_name Name of the reference, used in `summary`.
 #'
 #' @return A data frame with one row per comparison:
+#'   * `cases`, `population`, `reference_cases`, `reference_population`: the
+#'     inputs, recycled to one row each.
 #'   * `value`, `lower`, `upper`: the area's rate or proportion and its
 #'     interval.
 #'   * `reference_value`: the reference's rate or proportion.
@@ -145,9 +148,10 @@ islh_compare_reference <- function(
   if (
     !is.character(reference_name) ||
       length(reference_name) != 1L ||
-      is.na(reference_name)
+      is.na(reference_name) ||
+      !nzchar(trimws(reference_name))
   ) {
-    .islh_abort("{.arg reference_name} must be one string.")
+    .islh_abort("{.arg reference_name} must be one non-empty string.")
   }
 
   inputs <- list(
@@ -182,6 +186,43 @@ islh_compare_reference <- function(
   }
   px <- rep(px, length.out = n)
   py <- rep(py, length.out = n)
+
+  # A proportion's reference needs people in it, and no more events than
+  # people. Nested, so does the rest of the reference.
+  if (type == "proportion") {
+    checks <- list(
+      list(
+        bad = py == 0,
+        message = "{.arg reference_population} must be positive."
+      ),
+      list(
+        bad = y > py,
+        message = "{.arg reference_cases} must not be larger than
+                   {.arg reference_population}."
+      )
+    )
+    if (nested) {
+      checks <- c(
+        checks,
+        list(list(
+          bad = py > px & (y - x) > (py - px),
+          message = "The rest of the reference, outside the area, has more
+                     events than people."
+        ))
+      )
+    }
+    for (check in checks) {
+      bad <- which(check$bad)
+      if (length(bad) > 0L) {
+        .islh_abort(c(
+          check$message,
+          x = "{cli::qty(length(bad))}Row{?s} {.val {bad}}.",
+          i = "Check that the counts and denominators are in the right
+               columns."
+        ))
+      }
+    }
+  }
 
   if (nested) {
     bad <- which(y < x | py <= px)
@@ -256,21 +297,22 @@ islh_compare_reference <- function(
 # conditional interval for the area against the rest of the reference,
 # converted to the ratio to the whole. Given the total count x + z, x is
 # binomial with p = R' / (R' + k), where R' is the ratio to the rest and
-# k = rest population / area population. So R' = pk / (1 - p), and
-# R = R' / (wR' + 1 - w) = pk / (wpk + (1 - w)(1 - p)), written in p so that
-# p = 1 gives the finite limit 1 / w.
+# k = rest population / area population = (1 - w) / w, with w the area's
+# share of the reference population. So R' = pk / (1 - p), and
+# R = R' / (wR' + 1 - w) = pk / (wpk + (1 - w)(1 - p)). Since wk = 1 - w,
+# that is simply p / w: the area's share of the reference's cases over its
+# share of the reference's population. p = 1 gives the finite limit 1 / w.
 .islh_reference_rate_ratio <- function(x, px, y, py, nested, conf) {
   if (!nested) {
     return(.islh_poisson_ratio_limits(x, y, exposure_ratio = py / px, conf))
   }
   alpha <- 1 - conf
   z <- y - x
-  k <- (py - px) / px
   w <- px / py
   usable <- y > 0
   p_lower <- ifelse(x == 0, 0, stats::qbeta(alpha / 2, pmax(x, 1), z + 1))
   p_upper <- ifelse(z == 0, 1, stats::qbeta(1 - alpha / 2, x + 1, pmax(z, 1)))
-  to_ratio <- function(p) p * k / (w * p * k + (1 - w) * (1 - p))
+  to_ratio <- function(p) p / w
   list(
     ratio = ifelse(usable, (x / px) / (y / py), NA_real_),
     lower = ifelse(usable, to_ratio(p_lower), NA_real_),
@@ -291,7 +333,12 @@ islh_compare_reference <- function(
   }
   usable <- x > 0 & other > 0
   log_ratio <- log(pmax(x, 1) / nx) - log(pmax(other, 1) / n_other)
-  se <- sqrt(1 / pmax(x, 1) - 1 / nx + 1 / pmax(other, 1) - 1 / n_other)
+  # The variance is zero, not slightly negative, when both proportions are
+  # 100%; floating-point rounding would otherwise make it NaN.
+  se <- sqrt(pmax(
+    1 / pmax(x, 1) - 1 / nx + 1 / pmax(other, 1) - 1 / n_other,
+    0
+  ))
   lower <- exp(log_ratio - q * se)
   upper <- exp(log_ratio + q * se)
   if (nested) {
@@ -301,9 +348,14 @@ islh_compare_reference <- function(
     upper <- to_whole(upper)
   }
   if (any(!usable)) {
+    where <- if (nested) {
+      "the area or in the rest of the reference outside it"
+    } else {
+      "the area or the reference"
+    }
     .islh_inform(c(
-      "Some comparisons have no events in the area or the reference, so
-       their ratio interval is {.code NA}.",
+      "Some comparisons have no events in {where}, so their ratio interval
+       is {.code NA}.",
       i = "Report the two proportions instead."
     ))
   }
@@ -328,8 +380,7 @@ islh_compare_reference <- function(
   differs <- !is.na(direction) & direction != "similar"
   if (type == "proportion") {
     out[differs] <- paste(
-      .islh_format_change(abs(points[differs])),
-      "percentage points",
+      .islh_format_change(abs(points[differs]), " percentage points"),
       direction[differs],
       "than",
       reference_name
@@ -345,8 +396,8 @@ islh_compare_reference <- function(
   )
   percent <- differs & !times
   out[percent] <- paste0(
-    .islh_format_change(abs(pct_difference[percent])),
-    "% ",
+    .islh_format_change(abs(pct_difference[percent]), "%"),
+    " ",
     direction[percent],
     " than ",
     reference_name
@@ -355,10 +406,15 @@ islh_compare_reference <- function(
 }
 
 # Rounds halves away from zero, as Excel does, so a number written here
-# matches the same number typed from an Excel table.
+# matches the same number typed from an Excel table. The allowance absorbs
+# binary representation error, such as 1.005 * 100 stored as
+# 100.49999999999999, and is far too small to move a real value such as
+# 0.49999999.
 .islh_round_half_up <- function(x, digits) {
   m <- 10^digits
-  out <- sign(x) * floor(abs(x) * m + 0.5 + sqrt(.Machine$double.eps)) / m
+  scaled <- abs(x) * m
+  allowance <- 1e-12 * pmax(1, scaled)
+  out <- sign(x) * floor(scaled + 0.5 + allowance) / m
   out[!is.na(out) & out == 0] <- 0
   out
 }
@@ -376,14 +432,20 @@ islh_compare_reference <- function(
 }
 
 # Whole numbers, or one decimal place below 10, as islandbrand writes
-# percentages.
-.islh_format_change <- function(x) {
+# percentages, followed by `unit`. A difference that rounds to zero but is
+# not zero reads "less than 0.1", rather than a "0.0% higher" that
+# contradicts itself. Keep this rule in step with islandbrand's
+# islh_label_pct().
+.islh_format_change <- function(x, unit = "") {
   digits <- ifelse(abs(.islh_round_half_up(x, 1)) < 10, 1L, 0L)
   out <- rep(NA_character_, length(x))
   for (d in unique(digits[!is.na(x)])) {
     at <- !is.na(x) & digits == d
     out[at] <- .islh_format_fixed(x[at], d)
   }
+  tiny <- !is.na(x) & x != 0 & .islh_round_half_up(abs(x), 1) == 0
+  out[!is.na(out)] <- paste0(out[!is.na(out)], unit)
+  out[tiny] <- paste0("less than 0.1", unit)
   out
 }
 
@@ -415,14 +477,21 @@ islh_compare_reference <- function(
 #' rates$change <- islh_pct_change(rates$rate, rates$rate[1])
 #' rates
 islh_pct_change <- function(value, reference) {
-  for (arg in c("value", "reference")) {
-    x <- get(arg)
+  # Both arguments are forced here, so a missing one is an error rather than
+  # a variable of the same name found elsewhere.
+  inputs <- list(value = value, reference = reference)
+  for (arg in names(inputs)) {
+    x <- inputs[[arg]]
     if (!is.numeric(x) || is.factor(x)) {
       .islh_abort("{.arg {arg}} must be numeric.")
     }
     if (any(is.infinite(x))) {
       .islh_abort("{.arg {arg}} must be finite.")
     }
+  }
+  # Empty in, empty out, as in a mutate() on a table with no rows.
+  if (length(value) == 0L && length(reference) == 0L) {
+    return(numeric(0))
   }
   n <- max(length(value), length(reference))
   if (
@@ -489,6 +558,16 @@ islh_disparity_ratio <- function(data, value, area, by = NULL) {
   value_name <- .islh_surv_select(data, rlang::enquo(value), "value", 1L, 1L)
   area_name <- .islh_surv_select(data, rlang::enquo(area), "area", 1L, 1L)
   by_names <- .islh_surv_select(data, rlang::enquo(by), "by")
+  if (identical(value_name, area_name)) {
+    .islh_abort("{.arg value} and {.arg area} must be different columns.")
+  }
+  shared <- intersect(c(value_name, area_name), by_names)
+  if (length(shared) > 0L) {
+    .islh_abort(
+      "{.field {shared}} cannot be both {.arg by} and {.arg value} or
+       {.arg area}."
+    )
+  }
   .islh_surv_check_reserved(
     by_names,
     c(
@@ -512,10 +591,14 @@ islh_disparity_ratio <- function(data, value, area, by = NULL) {
   if (any(x < 0, na.rm = TRUE)) {
     .islh_abort("{.field {value_name}} must not be negative.")
   }
+  areas <- as.character(work[[area_name]])
+  if (anyNA(areas) || any(!nzchar(trimws(areas)))) {
+    .islh_abort(
+      "{.field {area_name}} must name every area; some are missing or blank."
+    )
+  }
   totals <- c("island health", "british columbia", "bc")
-  found <- unique(work[[area_name]][
-    tolower(trimws(as.character(work[[area_name]]))) %in% totals
-  ])
+  found <- unique(areas[tolower(trimws(areas)) %in% totals])
   if (length(found) > 0L) {
     .islh_abort(c(
       "{.arg data} includes {.val {found}}.",
@@ -523,39 +606,75 @@ islh_disparity_ratio <- function(data, value, area, by = NULL) {
            rows first."
     ))
   }
-  if (anyDuplicated(work[c(by_names, area_name)])) {
+  # Areas of different sizes make a meaningless gap: an HSDA against an LHA.
+  levels_present <- if ("area_level" %in% names(work)) {
+    unique(stats::na.omit(work$area_level))
+  } else {
+    character()
+  }
+  key <- tolower(trimws(areas))
+  is_hsda <- key %in% tolower(.islh_lha_roster$hsda_name)
+  is_lha <- !is.na(.islh_match_lha(areas))
+  if (length(levels_present) > 1L || (any(is_hsda) && any(is_lha))) {
+    .islh_abort(c(
+      "{.arg data} mixes areas of different levels, such as HSDAs and local
+       health areas.",
+      i = "Keep one level, for example with
+           {.code dplyr::filter(data, area_level == \"LHA\")}."
+    ))
+  }
+  if (any(.islh_key_duplicated(work, c(by_names, area_name)))) {
     .islh_abort(
       "{.arg data} has more than one row for some areas within a group."
     )
   }
+
+  # The inputs are copied to `.islh_` columns, so an input named like an
+  # output, such as `highest`, cannot be read back mid-summary.
+  work$.islh_value <- as.numeric(x)
+  work$.islh_area <- areas
   if (anyNA(x)) {
     .islh_inform(
       "{sum(is.na(x))} area{?s} with a missing value {?is/are} left out."
     )
   }
-  work <- work[!is.na(x), , drop = FALSE]
-  if (nrow(work) == 0L) {
-    .islh_abort("{.arg data} has no non-missing values.")
+  extreme_areas <- function(value, area, pick) {
+    ok <- !is.na(value)
+    if (!any(ok)) {
+      return(NA_character_)
+    }
+    target <- pick(value[ok])
+    paste(area[ok][value[ok] == target], collapse = ", ")
   }
-
+  extreme <- function(value, pick) {
+    if (all(is.na(value))) NA_real_ else pick(value, na.rm = TRUE)
+  }
   out <- dplyr::summarise(
     work,
-    highest_area = paste(
-      .data[[area_name]][.data[[value_name]] == max(.data[[value_name]])],
-      collapse = ", "
-    ),
-    highest = max(.data[[value_name]]),
-    lowest_area = paste(
-      .data[[area_name]][.data[[value_name]] == min(.data[[value_name]])],
-      collapse = ", "
-    ),
-    lowest = min(.data[[value_name]]),
-    n_areas = dplyr::n(),
+    highest_area = extreme_areas(.data$.islh_value, .data$.islh_area, max),
+    highest = extreme(.data$.islh_value, max),
+    lowest_area = extreme_areas(.data$.islh_value, .data$.islh_area, min),
+    lowest = extreme(.data$.islh_value, min),
+    n_areas = sum(!is.na(.data$.islh_value)),
     .by = tidyselect::all_of(by_names)
   )
-  out$ratio <- ifelse(out$lowest > 0, out$highest / out$lowest, NA_real_)
-  out$difference <- out$highest - out$lowest
-  if (any(out$lowest == 0)) {
+  # A gap needs two areas. With fewer, or a lowest value of zero, there is
+  # no ratio to report.
+  enough <- out$n_areas >= 2L
+  out$ratio <- ifelse(
+    enough & out$lowest > 0,
+    out$highest / out$lowest,
+    NA_real_
+  )
+  out$difference <- ifelse(enough, out$highest - out$lowest, NA_real_)
+  if (any(!enough)) {
+    .islh_inform(c(
+      "{sum(!enough)} group{?s} {?has/have} fewer than two areas with a
+       value, so {?its/their} ratio and difference are {.code NA}.",
+      i = "Pool years or areas so each group has values to compare."
+    ))
+  }
+  if (any(enough & out$lowest == 0, na.rm = TRUE)) {
     .islh_inform(c(
       "The lowest value is zero in some groups, so their ratio is
        {.code NA}.",
