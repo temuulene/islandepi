@@ -6,23 +6,34 @@ New helpers for the population health status update deck, which work with
 the slide figures in islandbrand.
 
 * `islh_add_totals()` rolls local health area rows up to their HSDAs and to
-  Island Health, and adds BC rows when you supply them. It stops when an LHA
-  is missing from a group, so a total is never quietly too small. BC rows
-  are checked against the data: numeric values, matching `by` types and
-  levels, and a message for groups with no BC row.
+  Island Health, adds BC rows when you supply them, and returns `area_code`,
+  `area_level` and `hsda` alongside the summed values. Because `hsda` is now
+  added automatically (holding the parent HSDA for LHAs, the HSDA's own name
+  for HSDAs, and `NA` for Island Health and BC), `hsda` is reserved alongside
+  `area_code` and `area_level`: leave `hsda` out of `by`, or rename it first
+  if it holds another grouping. It stops when an LHA is missing from a group,
+  so a total is never quietly too small. BC rows are checked against the data:
+  numeric values, matching `by` types and levels, and a message for groups
+  with no BC row.
 * `islh_bc_population(include_bc = TRUE)` also returns British Columbia's
   provincial total, which the source publishes beside the areas, so a BC
   denominator needs no building by hand.
 * `islh_compare_reference()` compares a rate or proportion with a reference
   in one row: both values, the ratio with its interval, the difference, a
   `"higher"`, `"similar"` or `"lower"` direction, and a phrase for a callout.
-  With `nested = TRUE` it handles an area that is part of its reference, such
-  as Island Health within BC, by comparing the area with the rest of the
+  `summary` now uses short area names (`"BC"`, `"South Island"`) by default
+  via `area_names = c("short", "official", "as_is")`, matching
+  `islandbrand::islh_stat_callout()`. Pass `area_names = "official"` (or
+  `"as_is"`) to keep the previous `"British Columbia"` wording. With
+  `nested = TRUE` it handles an area that is part of its reference, such as
+  Island Health within BC, by comparing the area with the rest of the
   reference and converting the interval exactly.
 * `islh_pct_change()` gives percent change, `islh_disparity_ratio()` the
-  ratio of the highest to the lowest area, and `islh_pyll()` potential years
-  of life lost, with a rate when a population is given. `islh_pyll()` takes
-  `age_offset = 0.5` to count from the middle of a year of age.
+  ratio of the highest to the lowest area (refusing every Island Health and
+  BC comparator spelling recognized by islandbrand), and `islh_pyll()`
+  potential years of life lost, with a rate when a population is given.
+  `islh_pyll()` takes `age_offset = 0.5` to count from the middle of a year
+  of age.
 
 ## Disclosure control
 

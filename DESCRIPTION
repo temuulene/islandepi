@@ -1,6 +1,6 @@
 Package: islandepi
 Title: Epidemiological Methods for Island Health
-Version: 0.1.0
+Version: 0.1.0.9000
 Authors@R:
     person("Temuulen", "Enebish", , "temuulen@gmail.com", role = c("aut", "cre"))
 Description: Provides tested helpers for common applied epidemiology
@@ -34,9 +34,9 @@ Imports:
     tools,
     utils
 Suggests:
-    islandbrand,
+    islandbrand (>= 0.1.0.9000),
     bcdata (>= 0.5.3),
-    ggplot2,
+    ggplot2 (>= 3.5.2),
     knitr,
     rmarkdown,
     sf (>= 1.0.0),

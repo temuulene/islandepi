@@ -39,7 +39,9 @@ A data frame with the \code{by} columns, then the column selected by
 \code{area}, under its own name, holding area names for every row,
 \code{area_code} (the LHA or HSDA code, or missing for Island Health and
 BC), \code{area_level} (\code{"LHA"}, \code{"HSDA"}, \code{"Island Health"} or
-\code{"British Columbia"}), and the \code{values} columns.
+\code{"British Columbia"}), \code{hsda} (the parent HSDA name for LHA rows, the
+HSDA's own name for HSDA rows, or missing for Island Health and BC),
+and the \code{values} columns.
 Rows run LHAs, then HSDAs, then Island Health, then BC. Other columns are
 dropped, because they cannot be added up.
 }
@@ -48,7 +50,10 @@ Rolls a table of local health areas (LHAs) up to their health service
 delivery areas (HSDAs) and to Island Health, and adds British Columbia rows
 when you supply them. The result is the long table the slide figures in
 islandbrand expect: every level in one \code{area} column, marked by
-\code{area_level}.
+\code{area_level}. Filter on \code{area_level} to one level plus the comparators
+(for example \code{area_level != "LHA"} for HSDAs, or \code{area_level != "HSDA"} for
+LHAs) before passing the table to \code{islandbrand::islh_trend_plot()} or
+\code{islandbrand::islh_bar_compare()}.
 }
 \details{
 Only columns that add up should be summed: counts, populations,

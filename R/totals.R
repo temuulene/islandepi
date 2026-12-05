@@ -52,6 +52,22 @@
   "alberni clayoquot" = "426"
 )
 
+# Short HSDA names and comparator aliases, kept in step with islandbrand's
+# islh_area_name().
+.islh_hsda_short <- c(
+  "South Vancouver Island" = "South Island",
+  "Central Vancouver Island" = "Central Island",
+  "North Vancouver Island" = "North Island"
+)
+
+.islh_comparator_aliases <- c(
+  "vancouver island health authority" = "Island Health",
+  "island health authority" = "Island Health",
+  "bc" = "British Columbia",
+  "b.c." = "British Columbia",
+  "province of british columbia" = "British Columbia"
+)
+
 # Which roster row each value names, by code, name or alias, ignoring case.
 .islh_match_lha <- function(x) {
   key <- tolower(trimws(as.character(x)))
@@ -70,7 +86,10 @@
 #' delivery areas (HSDAs) and to Island Health, and adds British Columbia rows
 #' when you supply them. The result is the long table the slide figures in
 #' islandbrand expect: every level in one `area` column, marked by
-#' `area_level`.
+#' `area_level`. Filter on `area_level` to one level plus the comparators
+#' (for example `area_level != "LHA"` for HSDAs, or `area_level != "HSDA"` for
+#' LHAs) before passing the table to `islandbrand::islh_trend_plot()` or
+#' `islandbrand::islh_bar_compare()`.
 #'
 #' Only columns that add up should be summed: counts, populations,
 #' person-time. Calculate rates and proportions afterwards, from the summed
@@ -108,7 +127,9 @@
 #'   `area`, under its own name, holding area names for every row,
 #'   `area_code` (the LHA or HSDA code, or missing for Island Health and
 #'   BC), `area_level` (`"LHA"`, `"HSDA"`, `"Island Health"` or
-#'   `"British Columbia"`), and the `values` columns.
+#'   `"British Columbia"`), `hsda` (the parent HSDA name for LHA rows, the
+#'   HSDA's own name for HSDA rows, or missing for Island Health and BC),
+#'   and the `values` columns.
 #'   Rows run LHAs, then HSDAs, then Island Health, then BC. Other columns are
 #'   dropped, because they cannot be added up.
 #' @export
@@ -170,18 +191,26 @@ islh_add_totals <- function(
   if (area_name %in% by_names) {
     .islh_abort("{.arg by} must not include the {.arg area} column.")
   }
-  # The result adds `area_code` and `area_level`, and the work below uses
-  # `.islh_` columns, so no selected column may already have those names.
+  # The result adds `area_code`, `area_level` and `hsda`, and the work below
+  # uses `.islh_` columns, so no selected column may already have those names.
   selected <- c(area_name, by_names, value_names)
   clash <- selected[
-    selected %in% c("area_code", "area_level") | startsWith(selected, ".islh_")
+    selected %in%
+      c("area_code", "area_level", "hsda") |
+      startsWith(selected, ".islh_")
   ]
   if (length(clash) > 0L) {
     .islh_abort(c(
       "{.field {clash}} {?is a name/are names} the result uses.",
-      i = "The result adds {.field area_code} and {.field area_level}.
-           Rename {cli::qty(clash)}{?this column/these columns} first, for
-           example with {.code dplyr::rename()}."
+      i = "The result adds {.field area_code}, {.field area_level} and
+           {.field hsda}. Rename {cli::qty(clash)}{?this column/these columns}
+           first, for example with {.code dplyr::rename()}.",
+      if ("hsda" %in% by_names) {
+        c(
+          i = "{.field hsda} is added automatically for every row, so leave it
+               out of {.arg by} unless it holds a different grouping."
+        )
+      }
     ))
   }
   for (col in value_names) {
@@ -240,6 +269,7 @@ islh_add_totals <- function(
   lha_out$.islh_area <- roster$lha_name
   lha_out$.islh_area_code <- roster$lha_code
   lha_out$.islh_area_level <- "LHA"
+  lha_out$.islh_hsda_col <- roster$hsda_name
   pieces <- list(lha_out)
 
   if ("hsda" %in% levels) {
@@ -248,11 +278,13 @@ islh_add_totals <- function(
       lapply(split(work, work$.islh_hsda), function(rows) {
         summed <- sum_rows(rows)
         code <- rows$.islh_hsda[1]
-        summed$.islh_area <- .islh_lha_roster$hsda_name[
+        hsda_name <- .islh_lha_roster$hsda_name[
           match(code, .islh_lha_roster$hsda_code)
         ]
+        summed$.islh_area <- hsda_name
         summed$.islh_area_code <- code
         summed$.islh_area_level <- "HSDA"
+        summed$.islh_hsda_col <- hsda_name
         summed
       })
     )
@@ -263,6 +295,7 @@ islh_add_totals <- function(
     islh_out$.islh_area <- "Island Health"
     islh_out$.islh_area_code <- NA_character_
     islh_out$.islh_area_level <- "Island Health"
+    islh_out$.islh_hsda_col <- NA_character_
     pieces <- c(pieces, list(islh_out))
   }
   if (!is.null(bc)) {
@@ -272,14 +305,20 @@ islh_add_totals <- function(
     )
   }
 
-  staged <- c(".islh_area", ".islh_area_code", ".islh_area_level")
+  staged <- c(
+    ".islh_area",
+    ".islh_area_code",
+    ".islh_area_level",
+    ".islh_hsda_col"
+  )
   out <- dplyr::bind_rows(lapply(pieces, function(piece) {
     as.data.frame(piece)[c(by_names, staged, value_names)]
   }))
   names(out)[match(staged, names(out))] <- c(
     area_name,
     "area_code",
-    "area_level"
+    "area_level",
+    "hsda"
   )
   out <- as.data.frame(out)
   rownames(out) <- NULL
@@ -452,6 +491,7 @@ islh_add_totals <- function(
   bc$.islh_area <- rep("British Columbia", nrow(bc))
   bc$.islh_area_code <- rep(NA_character_, nrow(bc))
   bc$.islh_area_level <- rep("British Columbia", nrow(bc))
+  bc$.islh_hsda_col <- rep(NA_character_, nrow(bc))
   bc
 }
 

@@ -953,10 +953,10 @@ zeros. The `All` total is unknown too.
 islandbrand::islh_setup(format = "plots", quiet = TRUE)
 ```
 
-```{r plot-example, eval=requireNamespace("islandbrand", quietly = TRUE), fig.width=8, fig.height=4.5, fig.alt="Stacked weekly case counts by health service delivery area from 3 November 2025 to 1 February 2026, counting the cases reported by 1 February. Cases rise to a first peak of 72 in the week of 8 December, dip over the holidays and peak again at 75 in the week of 19 January. The last week shows 43 cases and is incomplete. South Vancouver Island has the most cases each week."}
+```{r plot-example, eval=requireNamespace("islandbrand", quietly = TRUE), fig.width=8, fig.height=4.5, fig.alt="Stacked weekly case counts by health service delivery area from 3 November 2025 to 1 February 2026, counting the cases reported by 1 February. Cases rise to a first peak of 72 in the week of 8 December, dip over the holidays and peak again at 75 in the week of 19 January. The last week shows 43 cases and is incomplete. South Island in blue has the most cases each week, followed by Central Island in fern and North Island in thistle."}
 weekly |>
   # Short labels keep the legend on one line.
-  mutate(area = sub(" Vancouver Island", " Island", hsda)) |>
+  mutate(area = islandbrand::islh_area_name(hsda, "short")) |>
   islandbrand::islh_epi_curve(
     date = period_start,
     count = count,
@@ -969,7 +969,7 @@ weekly |>
       "Source: simulated outbreak (islh_outbreak). Not real surveillance data."
     )
   ) +
-  ggplot2::labs(fill = NULL)
+  islandbrand::scale_fill_islh_area("hsda", name = NULL)
 ```
 
 The published package website installs `islandbrand` and evaluates this example.
