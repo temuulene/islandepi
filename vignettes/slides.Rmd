@@ -151,13 +151,17 @@ areas' intervals.
 
 ## Change over time
 
-`islh_pct_change()` returns percentage points (not proportions). Format it for
-a slide with `islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)` to
-get `"+41%"`—leaving out `scale = 1` would multiply by 100 a second time:
+`islh_pct_change()` returns a percentage (`40.9` means 40.9%), not a
+proportion. Format it for a slide with `islandbrand::islh_label_pct()` and
+`scale = 1`; leaving out `scale = 1` would multiply by 100 a second time:
 
 ```{r change}
 change <- islh_pct_change(value = 31, reference = 22)
 change
+```
+
+```{r change-label, eval=requireNamespace("islandbrand", quietly = TRUE)}
+islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)
 ```
 
 ## Potential years of life lost

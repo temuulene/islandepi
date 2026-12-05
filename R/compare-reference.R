@@ -500,8 +500,8 @@ islh_compare_reference <- function(
 #' `(value - reference) / reference * 100`. A rise from 22 to 31 is `40.9`,
 #' written `"+41%"` on a slide with
 #' `islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)` (`scale = 1`
-#' because the result is already in percentage points, not proportions). For
-#' `"1.3 times"`, divide the values instead.
+#' because the result is already a percentage, where 40.9 means 40.9%, not a
+#' proportion). For `"1.3 times"`, divide the values instead.
 #'
 #' The change is missing where `reference` is zero, negative or missing: a
 #' rise from zero has no size as a percentage. Report the values.
