@@ -63,6 +63,12 @@
 #'   to 100,000 for a rate and 1 for a proportion.
 #' @param conf Confidence level.
 #' @param reference_name Name of the reference, used in `summary`.
+#' @param area_names How recognized Island Health area and comparator names
+#'   are written in `summary`: `"short"` (`"BC"`, `"South Island"`, matching
+#'   `islandbrand::islh_stat_callout()`), `"official"` (`"British Columbia"`,
+#'   `"South Vancouver Island"`), or `"as_is"` (exactly as given in
+#'   `reference_name`). Unrecognized names, such as `"Canada"`, are always
+#'   kept as written.
 #'
 #' @return A data frame with one row per comparison:
 #'   * `cases`, `population`, `reference_cases`, `reference_population`: the
@@ -76,11 +82,11 @@
 #'   * `pct_difference`: how much higher or lower the area is, as a percentage
 #'     of the reference: `(ratio - 1) * 100`.
 #'   * `direction`: `"higher"`, `"similar"` or `"lower"`.
-#'   * `summary`: a phrase for a callout, such as `"28% higher than British
-#'     Columbia"`. Rates of twice the reference or more read `"2.1 times the
-#'     British Columbia rate"`. Proportions are compared in percentage
-#'     points, such as `"7.9 percentage points higher than British
-#'     Columbia"`.
+#'   * `summary`: a phrase for a callout, such as `"28% higher than BC"`.
+#'     Rates of twice the reference or more read `"2.1 times the BC rate"`.
+#'     Proportions are compared in percentage points, such as `"7.9 percentage
+#'     points higher than BC"`. Set `area_names = "official"` for formal
+#'     report prose (`"British Columbia"`).
 #'   * `reference_name`, `type`, `per`, `conf` and `nested`, so a saved table
 #'     says how it was made.
 #' @export
@@ -99,7 +105,7 @@
 #'   nested = TRUE
 #' )
 #'
-#' # A proportion: 73.2% against 65.3%, as for vaccine coverage.
+#' # A proportion: 73.2% against 65.3% (73% and 65% on a slide tile).
 #' islh_compare_reference(
 #'   cases = 7320,
 #'   population = 10000,
@@ -128,9 +134,11 @@ islh_compare_reference <- function(
   type = c("rate", "proportion"),
   per = NULL,
   conf = 0.95,
-  reference_name = "British Columbia"
+  reference_name = "British Columbia",
+  area_names = c("short", "official", "as_is")
 ) {
   type <- match.arg(type)
+  area_names <- match.arg(area_names)
   conf <- .islh_check_conf(conf)
   if (missing(nested)) {
     .islh_abort(c(
@@ -282,7 +290,7 @@ islh_compare_reference <- function(
       pct_difference = pct_difference,
       points = difference * 100 / per,
       type = type,
-      reference_name = reference_name
+      reference_name = .islh_format_reference_name(reference_name, area_names)
     ),
     reference_name = reference_name,
     type = type,
@@ -291,6 +299,43 @@ islh_compare_reference <- function(
     nested = nested,
     stringsAsFactors = FALSE
   )
+}
+
+# Format recognized Island Health area and comparator names in `summary` the
+# same way islandbrand's islh_area_name() does, leaving other names unchanged.
+.islh_format_reference_name <- function(name, style) {
+  if (style == "as_is") {
+    return(name)
+  }
+  roster <- .islh_lha_roster
+  hsda_names <- unique(roster$hsda_name)
+  hsda_codes <- unique(roster$hsda_code)
+  official <- c(
+    stats::setNames(roster$lha_name, tolower(roster$lha_name)),
+    stats::setNames(roster$lha_name, tolower(roster$lha_code)),
+    stats::setNames(
+      roster$lha_name[match(.islh_lha_aliases, roster$lha_code)],
+      names(.islh_lha_aliases)
+    ),
+    stats::setNames(hsda_names, tolower(hsda_names)),
+    stats::setNames(hsda_names, tolower(hsda_codes)),
+    stats::setNames(names(.islh_hsda_short), tolower(.islh_hsda_short)),
+    "island health" = "Island Health",
+    "british columbia" = "British Columbia",
+    .islh_comparator_aliases
+  )
+  key <- tolower(trimws(name))
+  hit <- unname(official[key])
+  if (is.na(hit)) {
+    return(name)
+  }
+  if (style == "short") {
+    short <- c(.islh_hsda_short, "British Columbia" = "BC")
+    if (hit %in% names(short)) {
+      return(unname(short[hit]))
+    }
+  }
+  hit
 }
 
 # Rate ratio of the area to the whole reference. Nested: the exact
@@ -453,7 +498,10 @@ islh_compare_reference <- function(
 #'
 #' How much `value` changed from `reference`, as a percentage of `reference`:
 #' `(value - reference) / reference * 100`. A rise from 22 to 31 is `40.9`,
-#' written "+41%" on a slide. For "1.3 times", divide the values instead.
+#' written `"+41%"` on a slide with
+#' `islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)` (`scale = 1`
+#' because the result is already in percentage points, not proportions). For
+#' `"1.3 times"`, divide the values instead.
 #'
 #' The change is missing where `reference` is zero, negative or missing: a
 #' rise from zero has no size as a percentage. Report the values.
@@ -597,7 +645,11 @@ islh_disparity_ratio <- function(data, value, area, by = NULL) {
       "{.field {area_name}} must name every area; some are missing or blank."
     )
   }
-  totals <- c("island health", "british columbia", "bc")
+  totals <- c(
+    "island health",
+    "british columbia",
+    names(.islh_comparator_aliases)
+  )
   found <- unique(areas[tolower(trimws(areas)) %in% totals])
   if (length(found) > 0L) {
     .islh_abort(c(

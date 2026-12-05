@@ -5,7 +5,7 @@ test_that("an independent comparison matches poisson.test()", {
   expect_equal(out$ratio, (205 / 133395) / (160 / 258999))
   expect_equal(out$value, 205 / 133395 * 1e5)
   expect_equal(out$direction, "higher")
-  expect_equal(out$summary, "2.5 times the British Columbia rate")
+  expect_equal(out$summary, "2.5 times the BC rate")
 })
 
 test_that("a nested comparison converts the interval for the rest", {
@@ -19,7 +19,7 @@ test_that("a nested comparison converts the interval for the rest", {
   expect_equal(c(out$ratio_lower, out$ratio_upper), as.numeric(converted))
   expect_equal(out$ratio, (4950 / 930000) / (25600 / 5700000))
   expect_equal(out$reference_value, 25600 / 5700000 * 1e5)
-  expect_equal(out$summary, "19% higher than British Columbia")
+  expect_equal(out$summary, "19% higher than BC")
   # The area pulls the reference towards itself, so the ratio to the whole is
   # nearer 1 than the ratio to the rest.
   expect_lt(out$ratio, rest$estimate)
@@ -47,7 +47,7 @@ test_that("proportions are compared in percentage points", {
   expect_equal(out$difference, 7.9)
   expect_equal(
     out$summary,
-    "7.9 percentage points higher than British Columbia"
+    "7.9 percentage points higher than BC"
   )
   own <- islh_proportion(7320, 10000, per = 100)
   expect_equal(c(out$lower, out$upper), c(own$lower, own$upper))
@@ -64,7 +64,7 @@ test_that("proportions are compared in percentage points", {
   se <- sqrt(1 / 30 - 1 / 100 + 1 / 20 - 1 / 100)
   expect_equal(ind$ratio_lower, exp(log(1.5) - stats::qnorm(0.975) * se))
   expect_equal(ind$direction, "similar")
-  expect_equal(ind$summary, "similar to British Columbia")
+  expect_equal(ind$summary, "similar to BC")
   expect_message(
     zero <- islh_compare_reference(
       0,
@@ -222,12 +222,12 @@ test_that("rates with no cases, and lower areas, read sensibly", {
   expect_equal(out$ratio, 0)
   expect_equal(out$ratio_lower, 0)
   expect_equal(out$direction, "lower")
-  expect_equal(out$summary, "100% lower than British Columbia")
+  expect_equal(out$summary, "100% lower than BC")
   none <- islh_compare_reference(5, 1e5, 0, 1e5, nested = FALSE)
   expect_true(is.na(none$ratio))
   expect_true(is.na(none$summary))
   lower <- islh_compare_reference(300, 1e5, 25000, 5.7e6, nested = TRUE)
-  expect_match(lower$summary, "% lower than British Columbia$")
+  expect_match(lower$summary, "% lower than BC$")
 })
 
 test_that("a nested message names the rest of the reference", {
@@ -244,7 +244,7 @@ test_that("a tiny real difference is not written as 0.0%", {
   # phrase is tested end to end.
   big <- islh_compare_reference(100040000, 1e10, 1e8, 1e10, nested = FALSE)
   expect_equal(big$direction, "higher")
-  expect_equal(big$summary, "less than 0.1% higher than British Columbia")
+  expect_equal(big$summary, "less than 0.1% higher than BC")
   expect_equal(islandepi:::.islh_format_change(0.04, "%"), "less than 0.1%")
   expect_equal(islandepi:::.islh_format_change(0, "%"), "0.0%")
   expect_equal(
@@ -379,4 +379,89 @@ test_that("the PYLL population hint covers line lists", {
     islh_pyll(c(50, 60), population = c(1000, 1000)),
     "unique\\(population\\)"
   )
+})
+
+test_that("islh_compare_reference() area_names controls reference wording", {
+  short <- islh_compare_reference(
+    4950,
+    930000,
+    25600,
+    5700000,
+    nested = TRUE,
+    area_names = "short"
+  )
+  official <- islh_compare_reference(
+    4950,
+    930000,
+    25600,
+    5700000,
+    nested = TRUE,
+    reference_name = "B.C.",
+    area_names = "official"
+  )
+  as_is <- islh_compare_reference(
+    4950,
+    930000,
+    25600,
+    5700000,
+    nested = TRUE,
+    reference_name = "B.C.",
+    area_names = "as_is"
+  )
+  expect_equal(short$summary, "19% higher than BC")
+  expect_equal(short$reference_name, "British Columbia")
+  expect_equal(official$summary, "19% higher than British Columbia")
+  expect_equal(official$reference_name, "B.C.")
+  expect_equal(as_is$summary, "19% higher than B.C.")
+
+  hsda_short <- islh_compare_reference(
+    20,
+    10000,
+    20,
+    10000,
+    nested = FALSE,
+    reference_name = "South Vancouver Island"
+  )
+  expect_equal(hsda_short$summary, "similar to South Island")
+
+  hsda_official <- islh_compare_reference(
+    20,
+    10000,
+    20,
+    10000,
+    nested = FALSE,
+    reference_name = "South Island",
+    area_names = "official"
+  )
+  expect_equal(hsda_official$summary, "similar to South Vancouver Island")
+
+  canada <- islh_compare_reference(
+    20,
+    10000,
+    20,
+    10000,
+    nested = FALSE,
+    reference_name = "Canada"
+  )
+  expect_equal(canada$summary, "similar to Canada")
+})
+
+test_that("islh_disparity_ratio() refuses every Island Health and BC alias", {
+  aliases <- c(
+    "B.C.",
+    "Province of British Columbia",
+    "Island Health Authority",
+    "Vancouver Island Health Authority"
+  )
+  for (alias in aliases) {
+    rates <- data.frame(
+      area = c("Greater Victoria", "Oceanside", alias),
+      rate = c(1, 2, 3)
+    )
+    expect_error(
+      islh_disparity_ratio(rates, rate, area),
+      "comparator",
+      info = alias
+    )
+  }
 })

@@ -18,15 +18,19 @@ test_that("islh_add_totals() rolls LHAs up to HSDAs and Island Health", {
   )
   expect_named(
     out,
-    c("year", "lha", "area_code", "area_level", "cases", "population")
+    c("year", "lha", "area_code", "area_level", "hsda", "cases", "population")
   )
   expect_equal(nrow(out), 2 * (14 + 3 + 1))
   islh <- out[out$area_level == "Island Health", ]
   expect_equal(islh$cases, c(sum(1:14), 2 * sum(1:14)))
   expect_equal(islh$lha, c("Island Health", "Island Health"))
+  expect_true(all(is.na(islh$hsda)))
   south <- out[out$lha == "South Vancouver Island" & out$year == 2024, ]
   expect_equal(south$cases, sum(1:4))
   expect_equal(south$area_code, "41")
+  expect_equal(south$hsda, "South Vancouver Island")
+  vic <- out[out$lha == "Greater Victoria" & out$year == 2024, ]
+  expect_equal(vic$hsda, "South Vancouver Island")
   expect_equal(
     unique(out$area_level),
     c("LHA", "HSDA", "Island Health")
@@ -50,10 +54,12 @@ test_that("islh_add_totals() accepts codes and adds BC rows", {
   expect_s3_class(out, "tbl_df")
   expect_equal(out$lha[1], "Greater Victoria")
   expect_equal(out$area_code[1], "411")
+  expect_equal(out$hsda[1], "South Vancouver Island")
   expect_equal(
     out$cases[out$area_level == "British Columbia"],
     c(500, 900)
   )
+  expect_true(all(is.na(out$hsda[out$area_level == "British Columbia"])))
   expect_false("HSDA" %in% out$area_level)
 })
 
@@ -236,6 +242,12 @@ test_that("column names the result uses are refused, never overwritten", {
   expect_error(
     islh_add_totals(data, area = lha, values = c(cases, area_level), by = year),
     "the result uses"
+  )
+  data <- lha_table()
+  data$hsda <- "x"
+  expect_error(
+    islh_add_totals(data, area = lha, values = cases, by = c(year, hsda)),
+    "added automatically"
   )
   data <- lha_table()
   expect_error(

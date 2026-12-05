@@ -13,7 +13,8 @@ islh_compare_reference(
   type = c("rate", "proportion"),
   per = NULL,
   conf = 0.95,
-  reference_name = "British Columbia"
+  reference_name = "British Columbia",
+  area_names = c("short", "official", "as_is")
 )
 }
 \arguments{
@@ -37,6 +38,13 @@ to 100,000 for a rate and 1 for a proportion.}
 \item{conf}{Confidence level.}
 
 \item{reference_name}{Name of the reference, used in \code{summary}.}
+
+\item{area_names}{How recognized Island Health area and comparator names
+are written in \code{summary}: \code{"short"} (\code{"BC"}, \code{"South Island"}, matching
+\code{islandbrand::islh_stat_callout()}), \code{"official"} (\code{"British Columbia"},
+\code{"South Vancouver Island"}), or \code{"as_is"} (exactly as given in
+\code{reference_name}). Unrecognized names, such as \code{"Canada"}, are always
+kept as written.}
 }
 \value{
 A data frame with one row per comparison:
@@ -52,8 +60,10 @@ interval.
 \item \code{pct_difference}: how much higher or lower the area is, as a percentage
 of the reference: \code{(ratio - 1) * 100}.
 \item \code{direction}: \code{"higher"}, \code{"similar"} or \code{"lower"}.
-\item \code{summary}: a phrase for a callout, such as \code{"28\% higher than British Columbia"}. Rates of twice the reference or more read \code{"2.1 times the British Columbia rate"}. Proportions are compared in percentage
-points, such as \code{"7.9 percentage points higher than British Columbia"}.
+\item \code{summary}: a phrase for a callout, such as \code{"28\% higher than BC"}.
+Rates of twice the reference or more read \code{"2.1 times the BC rate"}.
+Proportions are compared in percentage points, such as \code{"7.9 percentage points higher than BC"}. Set \code{area_names = "official"} for formal
+report prose (\code{"British Columbia"}).
 \item \code{reference_name}, \code{type}, \code{per}, \code{conf} and \code{nested}, so a saved table
 says how it was made.
 }
@@ -123,7 +133,7 @@ islh_compare_reference(
   nested = TRUE
 )
 
-# A proportion: 73.2\% against 65.3\%, as for vaccine coverage.
+# A proportion: 73.2\% against 65.3\% (73\% and 65\% on a slide tile).
 islh_compare_reference(
   cases = 7320,
   population = 10000,

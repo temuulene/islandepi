@@ -18,7 +18,10 @@ A numeric vector of percent changes.
 \description{
 How much \code{value} changed from \code{reference}, as a percentage of \code{reference}:
 \code{(value - reference) / reference * 100}. A rise from 22 to 31 is \code{40.9},
-written "+41\%" on a slide. For "1.3 times", divide the values instead.
+written \code{"+41\%"} on a slide with
+\code{islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)} (\code{scale = 1}
+because the result is already in percentage points, not proportions). For
+\code{"1.3 times"}, divide the values instead.
 }
 \details{
 The change is missing where \code{reference} is zero, negative or missing: a
