@@ -48,6 +48,6 @@ VignetteBuilder: knitr
 URL: https://temuulene.github.io/islandepi/,
     https://github.com/temuulene/islandepi
 BugReports: https://github.com/temuulene/islandepi/issues
-Config/Needs/website: temuulene/islandbrand@feat/align-islandepi
-Config/Needs/data: simulist, temuulene/islandbrand@feat/align-islandepi
-Remotes: temuulene/islandbrand@feat/align-islandepi
+Config/Needs/website: temuulene/islandbrand
+Config/Needs/data: simulist, temuulene/islandbrand
+Remotes: temuulene/islandbrand
