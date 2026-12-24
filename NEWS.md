@@ -88,6 +88,15 @@ the slide figures in islandbrand.
 
 ## Surveillance
 
+* Dates that carry a time of day, such as Excel date-times converted from
+  serial numbers, count on their calendar day. `islh_count_events()` could
+  drop those events or show zero for their day, and `islh_reporting_delay()`
+  gave fractions of a day. Counts, baselines and delays from such columns
+  change. `any(as.numeric(x) %% 1 != 0, na.rm = TRUE)` says whether a Date column is
+  affected.
+* `islh_surveillance_baseline()` and `islh_reporting_delay()` use the `probs`
+  you give when the data also have a column called `probs`. The column was
+  used instead, which gave wrong quantile limits.
 * `islh_surveillance_snapshot()` with `coverage` shows the unreported
   periods of a group that was not expected as unknown, not zero, and ignores
   groups with no rows in the window.

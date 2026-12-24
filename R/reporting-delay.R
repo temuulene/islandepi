@@ -107,7 +107,7 @@ islh_reporting_delay <- function(
       mean_delay = mean(.data$.islh_delay),
       .quantiles = list(stats::quantile(
         .data$.islh_delay,
-        probs = probs,
+        probs = .env$probs,
         names = FALSE,
         type = 7
       )),

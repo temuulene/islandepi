@@ -358,7 +358,7 @@ islh_surveillance_snapshot <- function(
 
   group_columns <- c(by_names, ".islh_period")
   counts <- work |>
-    dplyr::filter(.data$.islh_period %in% target_periods) |>
+    dplyr::filter(.data$.islh_period %in% .env$target_periods) |>
     dplyr::group_by(dplyr::across(tidyselect::all_of(group_columns))) |>
     dplyr::summarise(.islh_value = sum(.data$.islh_value), .groups = "drop")
 
