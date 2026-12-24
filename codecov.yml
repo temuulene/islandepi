@@ -1,0 +1,14 @@
+# Coverage is reported on pull requests but never blocks a merge.
+comment: false
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+        informational: true
+    patch:
+      default:
+        target: auto
+        threshold: 1%
+        informational: true
