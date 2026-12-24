@@ -252,13 +252,13 @@ islh_surveillance_baseline <- function(
     reference_max = max(.data$.islh_value),
     reference_q_low = as.numeric(stats::quantile(
       .data$.islh_value,
-      probs = probs[1],
+      probs = .env$probs[1],
       names = FALSE,
       type = 7
     )),
     reference_q_high = as.numeric(stats::quantile(
       .data$.islh_value,
-      probs = probs[2],
+      probs = .env$probs[2],
       names = FALSE,
       type = 7
     )),

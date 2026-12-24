@@ -905,3 +905,53 @@ test_that("composite keys identify duplicates across every key column", {
   expect_equal(missing$.row, 4L)
   expect_equal(missing$.field, "person")
 })
+
+# Dates that carry a time of day ---------------------------------------------
+
+test_that("a Date with a time of day counts on its calendar day", {
+  # 08:00, noon, 18:00 and 02:24, as Excel serial numbers give them.
+  day <- as.Date("2026-07-06") + c(1 / 3, 1 / 2, 1.75, 3.1)
+  whole <- as.Date("2026-07-06") + c(0, 0, 1, 3)
+  expect_identical(format(day), format(whole))
+
+  counts <- islh_count_events(data.frame(day = day), day)
+  expect_equal(counts$count, c(2, 1, 0, 1))
+  expect_identical(counts$period_start, as.Date("2026-07-06") + 0:3)
+  bounded <- islh_count_events(
+    data.frame(day = day),
+    day,
+    from = "2026-07-06",
+    to = "2026-07-09"
+  )
+  expect_equal(bounded$count, counts$count)
+
+  delay <- islh_reporting_delay(
+    data.frame(onset = day, report = whole + 2),
+    onset,
+    report
+  )
+  expect_equal(delay$mean_delay, 2)
+  expect_identical(islh_reporting_calendar(day)$date, whole)
+})
+
+test_that("a data column called probs does not replace the argument", {
+  daily <- data.frame(
+    day = as.Date("2026-07-06") + 0:9,
+    n = 1:10,
+    probs = 0.5
+  )
+  limits <- function(data) {
+    out <- islh_surveillance_baseline(data, day, n, method = "quantile")
+    c(out$lower_limit, out$upper_limit)
+  }
+  expect_equal(limits(daily), limits(daily[c("day", "n")]))
+  expect_equal(limits(daily), c(1.45, 9.55))
+
+  events <- data.frame(
+    onset = daily$day,
+    report = daily$day + 0:9,
+    probs = 0.25
+  )
+  out <- islh_reporting_delay(events, onset, report)
+  expect_equal(out$delay_p50, 4.5)
+})

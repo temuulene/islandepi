@@ -60,7 +60,10 @@
   invalid <- rep(FALSE, n)
 
   if (inherits(x, "Date")) {
-    value <- as.Date(x)
+    # A Date can carry a time of day, as when an Excel date-time is converted
+    # from its serial number. It prints as the day but does not equal it, so
+    # its events were left out of period joins and boundary checks.
+    value <- as.Date(floor(as.numeric(x)), origin = "1970-01-01")
   } else if (inherits(x, "POSIXt")) {
     stamp <- as.POSIXct(x)
     value <- as.Date(stamp, tz = timezone)
