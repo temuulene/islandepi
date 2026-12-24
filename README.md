@@ -1,5 +1,10 @@
 # islandepi <a href="https://temuulene.github.io/islandepi/"><img src="man/figures/logo.png" align="right" height="139" alt="islandepi website" /></a>
 
+<!-- badges: start -->
+[![R-CMD-check](https://github.com/temuulene/islandepi/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/temuulene/islandepi/actions/workflows/R-CMD-check.yaml)
+[![Test coverage](https://codecov.io/gh/temuulene/islandepi/graph/badge.svg)](https://app.codecov.io/gh/temuulene/islandepi)
+<!-- badges: end -->
+
 Tested epidemiological methods for Island Health analyses.
 
 `islandepi` provides reusable mechanics for routine surveillance, rates,

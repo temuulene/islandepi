@@ -6,3 +6,4 @@
 ^pkgdown$
 ^air\.toml$
 ^data-raw$
+^codecov\.yml$
