@@ -1,4 +1,20 @@
-# islandepi (development version)
+# islandepi 0.2.0
+
+This release adds helpers for slides and reports, life expectancy, tighter
+disclosure control and faster surveillance functions. Use it with islandbrand
+0.2.0.
+
+## Before you update
+
+* Counts, baselines and delays change for date columns that carry a time of
+  day, and some quantile limits change for data with a column called `probs`.
+  See "Surveillance" below for how to check your data.
+* Complementary suppression may hide more cells than before, and refuses
+  labels that show which cell was small.
+* `islh_reporting_delay()` names its quantile columns `delay_p50`, not
+  `delay_p50.0`.
+* `islh_dsr_ratio()` stops when given rows of a table that bound several rates
+  together. It used to return a ratio of 1. Check past work that did this.
 
 ## Numbers for slides and reports
 
@@ -117,8 +133,8 @@ the slide figures in islandbrand.
   serial numbers, count on their calendar day. `islh_count_events()` could
   drop those events or show zero for their day, and `islh_reporting_delay()`
   gave fractions of a day. Counts, baselines and delays from such columns
-  change. `any(as.numeric(x) %% 1 != 0, na.rm = TRUE)` says whether a Date column is
-  affected.
+  change. `any(as.numeric(x) %% 1 != 0, na.rm = TRUE)` says whether a Date
+  column is affected.
 * `islh_surveillance_baseline()` and `islh_reporting_delay()` use the `probs`
   you give when the data also have a column called `probs`. The column was
   used instead, which gave wrong quantile limits.
