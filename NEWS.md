@@ -68,6 +68,11 @@ the slide figures in islandbrand.
 
 ## Rates and comparisons
 
+* `islh_life_expectancy()` is new. It calculates life expectancy at birth or a
+  later age, with a confidence interval, from deaths and population in
+  five-year age groups, using Chiang's abridged life table. It flags areas
+  with fewer than 5,000 person-years, very wide intervals, and age groups
+  that make an estimate impossible.
 * `islh_proportion()` no longer returns missing Wilson limits for integer
   counts above about 92,000, which overflowed 32-bit arithmetic.
 * `islh_dsr_ratio()` matches standard weights stratum by stratum, refuses

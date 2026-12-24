@@ -86,6 +86,7 @@ Record both package versions and `sessionInfo()` with every report.
 | Add HSDA, Island Health and BC totals to LHA data | `islh_add_totals()` |
 | Compare an area with a reference for a slide callout | `islh_compare_reference()` |
 | Percent change, highest-to-lowest gap, years of life lost | `islh_pct_change()`, `islh_disparity_ratio()`, `islh_pyll()` |
+| Life expectancy from an abridged life table | `islh_life_expectancy()` |
 | Published standard populations | `islh_standard_population()` |
 | See which strata drive a standardized rate | `islh_dsr_detail()` |
 | Proportions and percentages | `islh_proportion()` |
