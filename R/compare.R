@@ -185,16 +185,18 @@ islh_compare_outputs <- function(
     same <- if (both_numeric) {
       .islh_numeric_match(xv, yv, tolerance)
     } else {
-      xs <- as.character(xv)
-      ys <- as.character(yv)
+      # Numbers are written in full, since 100000 as text is "1e+05" and
+      # would not match "100000" in a table read as text.
+      xs <- .islh_format_values(xv)
+      ys <- .islh_format_values(yv)
       (is.na(xs) & is.na(ys)) | (!is.na(xs) & !is.na(ys) & xs == ys)
     }
     status <- ifelse(same, "match", "different")
     status[is.na(in_y)] <- "only_in_x"
     status[is.na(in_x)] <- "only_in_y"
     if (!numeric_output) {
-      xv <- as.character(xv)
-      yv <- as.character(yv)
+      xv <- .islh_format_values(xv)
+      yv <- .islh_format_values(yv)
     }
     piece <- keys
     piece$column <- rep(v, nrow(keys))

@@ -30,8 +30,8 @@
 .islh_surv_id_repeats <- function(work, id, by) {
   ids <- work[[id]]
   repeated <- function(key) {
-    pairs <- unique(data.frame(id = ids, key = key, stringsAsFactors = FALSE))
-    length(unique(pairs$id[duplicated(pairs$id)]))
+    pair_ids <- ids[!.islh_pair_duplicated(key, ids)]
+    length(unique(pair_ids[duplicated(pair_ids)]))
   }
   groups <- if (length(by) > 0L) {
     repeated(.islh_key_ids(list(work), by)[[1]])
@@ -39,7 +39,7 @@
     0L
   }
   list(
-    periods = repeated(as.character(work$.islh_period_start)),
+    periods = repeated(as.numeric(work$.islh_period_start)),
     groups = groups,
     by = by
   )
@@ -259,7 +259,7 @@
     work <- as.data.frame(dplyr::bind_rows(work, leftover))
   }
   keys <- c(by, ".islh_date")
-  if (anyDuplicated(work[keys])) {
+  if (any(.islh_key_duplicated(work, keys))) {
     .islh_abort(
       c(
         "Source counts must contain one row per group and period.",

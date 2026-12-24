@@ -33,6 +33,10 @@
 #' TRUE` and `label` is set, every hidden cell shows `label`, which must be
 #' neutral text such as `"Suppressed"` or `"*"`.
 #'
+#' Start from the original counts. A cell an earlier call hid is missing, so
+#' the rule cannot tell that it needs protecting. A column an earlier call has
+#' already suppressed is refused.
+#'
 #' Whether you need complementary suppression, and how many cells to hide, is a
 #' disclosure policy question rather than a statistical one. Check the rule your
 #' release is governed by before publishing.
@@ -240,6 +244,10 @@ islh_suppress_table <- function(
     )
   }
 
+  if (complementary) {
+    .islh_check_not_suppressed(data, cols)
+  }
+
   # One label per row naming the block it belongs to. With no `by` every row is
   # in the same block, which is the whole-column rule.
   # unclass() reads only the named columns. A data frame subclass such as sf
@@ -261,6 +269,7 @@ islh_suppress_table <- function(
     )
     .islh_key_ids(list(keys), by)[[1]]
   }
+  blocks <- unname(split(seq_along(group_id), group_id))
   largest <- if (inclusive) floor(threshold) else ceiling(threshold) - 1
 
   audit <- vector("list", length(cols))
@@ -273,8 +282,7 @@ islh_suppress_table <- function(
     extra <- rep(FALSE, length(counts))
 
     if (isTRUE(complementary)) {
-      for (group in unique(group_id)) {
-        rows <- which(group_id == group)
+      for (rows in blocks) {
         if (
           !.islh_needs_complementary(
             counts[rows][small[rows]],
@@ -352,6 +360,38 @@ islh_suppress_table <- function(
   }
   attr(data, "islh_suppression") <- record
   .islh_drop_detail(data)
+}
+
+# The complementary rule looks for small counts, and a cell an earlier call hid
+# is now missing. It would find nothing to protect, and leave a single hidden
+# cell that a reader can work out from the total.
+.islh_check_not_suppressed <- function(
+  data,
+  cols,
+  call = rlang::caller_env()
+) {
+  earlier <- attr(data, "islh_suppression", exact = TRUE)
+  if (!is.data.frame(earlier)) {
+    return(invisible(NULL))
+  }
+  hidden <- cols[vapply(
+    cols,
+    function(col) col %in% earlier$column && anyNA(data[[col]]),
+    logical(1)
+  )]
+  if (length(hidden) > 0L) {
+    .islh_abort(
+      c(
+        "{.field {hidden}} {?has/have} already been suppressed.",
+        x = "The complementary rule cannot see the counts an earlier call hid,
+             so it could leave a cell that can be worked out from the total.",
+        i = "Start from the original counts, and set
+             {.code complementary = TRUE} in the first call."
+      ),
+      call = call
+    )
+  }
+  invisible(NULL)
 }
 
 # Can a reader work out the small cells hidden in one block? They subtract

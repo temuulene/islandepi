@@ -81,8 +81,8 @@ islh_rate_ratio <- function(
     reference_population = reference_population
   )
   lengths <- lengths(inputs)
-  n <- max(lengths)
-  if (any(lengths == 0L) || any(!lengths %in% c(1L, n))) {
+  n <- .islh_common_length(lengths)
+  if (is.na(n)) {
     .islh_abort(c(
       "The counts and populations must have length 1 or a common length.",
       x = "Lengths are {lengths}."
@@ -116,9 +116,20 @@ islh_rate_ratio <- function(
     ratio = limits$ratio,
     lower = limits$lower,
     upper = limits$upper,
-    conf = conf,
-    method = "exact"
+    conf = rep(conf, n),
+    method = rep("exact", n)
   )
+}
+
+# The length arguments recycle to, or NA when they cannot. Only length 1
+# recycles. A zero-length argument gives a zero-length result, as in a
+# mutate() on a table with no rows.
+.islh_common_length <- function(lengths) {
+  longer <- unique(lengths[lengths != 1L])
+  if (length(longer) == 0L) {
+    return(1L)
+  }
+  if (length(longer) > 1L) NA_integer_ else longer
 }
 
 # Exact conditional limits for the ratio of two Poisson rates. Given
@@ -329,6 +340,7 @@ islh_dsr_ratio <- function(x, reference, conf = 0.95) {
       call = call
     )
   }
+  .islh_check_dsr_detail(x, detail, arg, call = call)
   w <- detail$weight / detail$population
   rate <- sum(w * detail$cases)
   variance <- sum(w^2 * detail$cases)

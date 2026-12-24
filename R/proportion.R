@@ -87,8 +87,8 @@ islh_proportion <- function(
   x <- .islh_check_counts(x, arg = "x")
   n <- .islh_check_counts(n, arg = "n", allow_na = FALSE)
 
-  size <- max(length(x), length(n))
-  if (!length(x) %in% c(1L, size) || !length(n) %in% c(1L, size)) {
+  size <- .islh_common_length(c(length(x), length(n)))
+  if (is.na(size)) {
     .islh_abort(
       "{.arg x} and {.arg n} must be the same length, or one of them length 1."
     )

@@ -197,8 +197,10 @@ islh_check_coverage <- function(
     }
   }
 
-  tally <- work |>
-    dplyr::count(dplyr::across(tidyselect::all_of(keys)), name = "records")
+  grouped <- dplyr::group_by(work, dplyr::across(tidyselect::all_of(keys)))
+  # Group sizes, without evaluating an expression in every group.
+  tally <- dplyr::group_keys(grouped)
+  tally$records <- dplyr::group_size(grouped)
 
   grid <- .islh_surv_grid(expected_groups, periods, by_names)
   out <- dplyr::left_join(
@@ -225,7 +227,7 @@ islh_check_coverage <- function(
   out$received <- out$records > 0L
   out$records <- as.integer(out$records)
   out <- as.data.frame(out)
-  out <- out[do.call(order, out[keys]), , drop = FALSE]
+  out <- out[do.call(order, unname(as.list(out[keys]))), , drop = FALSE]
   out <- out[,
     c(
       by_names,

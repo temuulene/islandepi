@@ -40,6 +40,11 @@ Broader age bands also narrow the interval, but they leave more of the age
 difference unadjusted inside each band; see the getting-started guide.
 Apply any such choice the same way to every rate being compared.
 
+The detail belongs to one rate. Binding several rates into one table keeps
+only the first rate's detail, so this function stops when the detail does
+not describe the row it is given. Read the detail, and compare rates with
+\code{\link[=islh_dsr_ratio]{islh_dsr_ratio()}}, before binding them.
+
 The detail holds every stratum's cases and population, so treat it as
 internal. \code{\link[=islh_suppress_table]{islh_suppress_table()}} removes it, and this function then stops
 rather than return detail that no longer matches what is visible.

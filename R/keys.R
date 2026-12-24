@@ -46,6 +46,15 @@
   duplicated(.islh_key_ids(list(x), cols)[[1]], fromLast = from_last)
 }
 
+# Like duplicated() on two columns. `key` and `id` are vectors of one length,
+# such as a group number and a person identifier.
+.islh_pair_duplicated <- function(key, id) {
+  .islh_key_duplicated(
+    data.frame(key = key, id = id, stringsAsFactors = FALSE),
+    c("key", "id")
+  )
+}
+
 # "site = NA, period = 2026-01-05" style labels for messages. Not for matching.
 .islh_key_labels <- function(x, cols) {
   if (length(cols) == 0L || nrow(x) == 0L) {
@@ -57,7 +66,13 @@
     if (is.factor(value)) {
       value <- as.character(value)
     }
-    shown <- format(value)
+    # Numbers are written in full, so an identifier such as 100000 is not
+    # shown as "1e+05".
+    shown <- if (is.numeric(value) && !is.object(value)) {
+      .islh_format_values(value)
+    } else {
+      format(value)
+    }
     shown[is.na(value)] <- "NA"
     shown[!is.na(value) & is.character(value)] <- encodeString(
       value[!is.na(value)],

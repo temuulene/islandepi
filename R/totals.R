@@ -361,8 +361,8 @@ islh_add_totals <- function(
   roster <- .islh_lha_roster
   group_id <- .islh_key_ids(list(work), by_names)[[1]]
   problems <- character()
-  for (g in unique(group_id)) {
-    rows <- which(group_id == g)
+  # In order of appearance, so the first problems listed are the first rows.
+  for (rows in split(seq_along(group_id), factor(group_id, unique(group_id)))) {
     have <- work$.islh_lha[rows]
     # Island Health needs all 14; an HSDA total needs its own LHAs.
     want <- if ("island_health" %in% levels) {

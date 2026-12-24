@@ -91,6 +91,10 @@ complementary cell shows \code{"Suppressed"}, a reader knows which is which, and
 with a total in view can often work out both values. When \code{complementary = TRUE} and \code{label} is set, every hidden cell shows \code{label}, which must be
 neutral text such as \code{"Suppressed"} or \code{"*"}.
 
+Start from the original counts. A cell an earlier call hid is missing, so
+the rule cannot tell that it needs protecting. A column an earlier call has
+already suppressed is refused.
+
 Whether you need complementary suppression, and how many cells to hide, is a
 disclosure policy question rather than a statistical one. Check the rule your
 release is governed by before publishing.

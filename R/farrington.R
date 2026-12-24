@@ -207,7 +207,7 @@ islh_farrington <- function(
   }
   # A partial week distorts the model's history as much as the week assessed.
   .islh_surv_check_partial(work)
-  if (anyDuplicated(work[c(by_names, ".islh_date")])) {
+  if (any(.islh_key_duplicated(work, c(by_names, ".islh_date")))) {
     .islh_abort(c(
       "{.arg data} has more than one row per group and week.",
       i = "Aggregate it with {.fn islh_count_events} first."

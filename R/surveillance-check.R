@@ -128,28 +128,26 @@ islh_check_events <- function(
   allowed <- .islh_check_allowed(allowed, data)
   date_order <- .islh_check_date_order(date_order, data)
 
-  # Composite IDs are matched as tuples. The pasted labels are only for
-  # display in the issues table.
-  ids <- if (length(id_names) == 1L) {
-    data[[id_names]]
-  } else {
-    .islh_key_labels(data, id_names)
-  }
   date_info <- .islh_surv_date_info(data[[date_name]], timezone)
   # Each check appends its rows. Assigning NULL to a new list element is a
   # no-op, so a check that finds nothing adds nothing.
+  # Identifiers are added at the end, for the rows with an issue only.
   issues <- list()
-  issue_rows <- function(rows, issue, field, values) {
+  issue_rows <- function(rows, issue, field, values = NULL) {
     rows <- which(rows)
     if (length(rows) == 0L) {
       return(NULL)
     }
     data.frame(
       .row = rows,
-      .id = as.character(ids[rows]),
+      .id = NA_character_,
       .issue = issue,
       .field = field,
-      .value = as.character(values[rows]),
+      .value = if (is.null(values)) {
+        NA_character_
+      } else {
+        .islh_format_values(values[rows])
+      },
       stringsAsFactors = FALSE
     )
   }
@@ -189,8 +187,7 @@ islh_check_events <- function(
     issues[[length(issues) + 1L]] <- issue_rows(
       duplicate,
       "duplicate_id",
-      paste(id_names, collapse = ", "),
-      ids
+      paste(id_names, collapse = ", ")
     )
   }
 
@@ -229,7 +226,7 @@ islh_check_events <- function(
   for (field in names(allowed)) {
     values <- data[[field]]
     outside <- !.islh_surv_missing(values) &
-      !as.character(values) %in% as.character(allowed[[field]])
+      !.islh_format_values(values) %in% .islh_format_values(allowed[[field]])
     issues[[length(issues) + 1L]] <- issue_rows(
       outside,
       "value_not_allowed",
@@ -264,19 +261,21 @@ islh_check_events <- function(
       !later_info$invalid &
       !earlier_info$missing &
       !earlier_info$invalid
-    shown <- paste0(
-      format(later_info$value),
-      " before ",
-      earlier,
-      " ",
-      format(earlier_info$value)
-    )
-    issues[[length(issues) + 1L]] <- issue_rows(
+    found <- issue_rows(
       usable & later_info$value < earlier_info$value,
       "date_out_of_order",
-      later,
-      shown
+      later
     )
+    if (!is.null(found)) {
+      found$.value <- paste0(
+        format(later_info$value[found$.row]),
+        " before ",
+        earlier,
+        " ",
+        format(earlier_info$value[found$.row])
+      )
+    }
+    issues[[length(issues) + 1L]] <- found
   }
 
   if (length(issues) == 0L) {
@@ -291,6 +290,20 @@ islh_check_events <- function(
   }
 
   out <- dplyr::bind_rows(issues)
+  # Composite IDs are matched as tuples. The pasted labels are only for
+  # display.
+  flagged <- unique(out$.row)
+  shown <- if (length(id_names) == 1L) {
+    .islh_format_values(data[[id_names]][flagged])
+  } else {
+    .islh_key_labels(
+      as.data.frame(data)[flagged, id_names, drop = FALSE],
+      id_names
+    )
+  }
+  out$.id <- shown[match(out$.row, flagged)]
+  duplicate_rows <- out$.issue == "duplicate_id"
+  out$.value[duplicate_rows] <- out$.id[duplicate_rows]
   out <- out[order(out$.row, out$.issue, out$.field), , drop = FALSE]
   rownames(out) <- NULL
   out

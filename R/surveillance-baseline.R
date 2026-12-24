@@ -169,14 +169,12 @@ islh_surveillance_baseline <- function(
   )
 
   key_columns <- c(by_names, ".islh_date")
-  duplicates <- work |>
-    dplyr::group_by(dplyr::across(tidyselect::all_of(key_columns))) |>
-    dplyr::summarise(.n = dplyr::n(), .groups = "drop") |>
-    dplyr::filter(.data$.n > 1L)
-  if (nrow(duplicates) > 0L) {
+  keys <- .islh_key_ids(list(work), key_columns)[[1]]
+  n_repeated <- length(unique(keys[duplicated(keys)]))
+  if (n_repeated > 0L) {
     .islh_abort(c(
       "{.arg data} has more than one value per group and date.",
-      x = "Found {nrow(duplicates)} duplicated group-period combination{?s}.",
+      x = "Found {n_repeated} duplicated group-period combination{?s}.",
       i = "Aggregate the data with {.fn islh_count_events} first."
     ))
   }
