@@ -103,6 +103,13 @@ reference:
       - islh_standard_population
       - islh_ci_poisson
 
+  - title: Life expectancy
+    desc: >
+      Life expectancy at birth or a later age, with an interval, from deaths
+      and population by age, and flags for areas too small to rely on.
+    contents:
+      - islh_life_expectancy
+
   - title: Numbers for slides and reports
     desc: >
       Add HSDA, Island Health and BC totals to local health area data, compare
