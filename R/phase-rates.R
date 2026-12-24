@@ -324,6 +324,9 @@ islh_dsr <- function(
     allow_zero = TRUE
   )
 
+  if (length(standard_id) == 1L && is.na(standard_id)) {
+    standard_id <- NA_character_
+  }
   if (!is.character(standard_id) || length(standard_id) != 1L) {
     .islh_abort("{.arg standard_id} must be one character identifier or NA.")
   }
@@ -369,34 +372,47 @@ islh_dsr <- function(
       )
   }
 
-  out <- data.frame(
-    cases = sum(cases),
-    population = sum(population),
-    rate = rate * per,
-    lower = max(lower, 0) * per,
-    upper = upper * per,
-    method = method,
-    conf = conf,
-    per = per,
-    standard_id = standard_id,
-    strata = I(list(as.character(strata)))
+  out <- .islh_new_data_frame(
+    list(
+      cases = sum(cases),
+      population = sum(population),
+      rate = rate * per,
+      lower = max(lower, 0) * per,
+      upper = upper * per,
+      method = method,
+      conf = conf,
+      per = per,
+      standard_id = standard_id,
+      strata = I(list(as.character(strata)))
+    ),
+    n = 1L
   )
   stratum_variance <- weights^2 * cases / population^2
-  attr(out, "islh_dsr_strata") <- data.frame(
-    stratum = as.character(strata),
-    cases = cases,
-    population = population,
-    weight = weights,
-    rate = cases / population * per,
-    contribution = weights * cases / population * per,
-    variance_share = if (variance > 0) {
-      stratum_variance / variance
-    } else {
-      rep(NA_real_, n)
-    },
-    stringsAsFactors = FALSE
+  attr(out, "islh_dsr_strata") <- .islh_new_data_frame(
+    list(
+      stratum = as.character(strata),
+      cases = unname(cases),
+      population = unname(population),
+      weight = unname(weights),
+      rate = unname(cases / population * per),
+      contribution = unname(weights * cases / population * per),
+      variance_share = if (variance > 0) {
+        unname(stratum_variance / variance)
+      } else {
+        rep(NA_real_, n)
+      }
+    ),
+    n = n
   )
   out
+}
+
+# data.frame() deparses and checks every argument, which is most of the time
+# islh_dsr() takes. One rate per area, year and sex means thousands of calls,
+# so build the result directly. Columns must already be bare vectors of
+# length `n`.
+.islh_new_data_frame <- function(columns, n) {
+  structure(columns, class = "data.frame", row.names = seq_len(n))
 }
 
 #' Stratum-level detail of a standardized rate
@@ -421,6 +437,11 @@ islh_dsr <- function(
 #' Broader age bands also narrow the interval, but they leave more of the age
 #' difference unadjusted inside each band; see the getting-started guide.
 #' Apply any such choice the same way to every rate being compared.
+#'
+#' The detail belongs to one rate. Binding several rates into one table keeps
+#' only the first rate's detail, so this function stops when the detail does
+#' not describe the row it is given. Read the detail, and compare rates with
+#' [islh_dsr_ratio()], before binding them.
 #'
 #' The detail holds every stratum's cases and population, so treat it as
 #' internal. [islh_suppress_table()] removes it, and this function then stops
@@ -466,5 +487,60 @@ islh_dsr_detail <- function(x) {
            reshaping it."
     ))
   }
+  .islh_check_dsr_detail(x, detail, "x")
   detail
+}
+
+# Does the stratum detail describe this row? Attributes survive rbind(),
+# bind_rows(), filter() and `[`, so a table of several rates carries the first
+# rate's detail whichever row is kept. Comparing two of its rows would then
+# compare the first rate with itself. The totals may have been rounded for
+# display since.
+.islh_check_dsr_detail <- function(
+  x,
+  detail,
+  arg,
+  call = rlang::caller_env()
+) {
+  if (nrow(x) != 1L) {
+    .islh_abort(
+      c(
+        "{.arg {arg}} holds {nrow(x)} rates, but the stratum detail describes
+         one.",
+        i = "Use each result of {.fn islh_dsr} or {.fn islh_dsr_joined} before
+             binding them into one table."
+      ),
+      call = call
+    )
+  }
+  expected <- list(
+    cases = sum(detail$cases),
+    population = sum(detail$population),
+    rate = sum(detail$contribution)
+  )
+  agrees <- vapply(
+    intersect(names(expected), names(x)),
+    function(column) {
+      shown <- x[[column]]
+      total <- expected[[column]]
+      is.numeric(shown) &&
+        (isTRUE(all.equal(as.numeric(shown), total)) ||
+          shown %in% round(total, 0:6))
+    },
+    logical(1)
+  )
+  if (!all(agrees)) {
+    .islh_abort(
+      c(
+        "The stratum detail of {.arg {arg}} belongs to a different rate.",
+        x = "Its strata do not add up to the {.field {names(agrees)[!agrees]}}
+             shown.",
+        i = "Binding rates into one table keeps only the first rate's detail.
+             Use each result of {.fn islh_dsr} or {.fn islh_dsr_joined} before
+             binding."
+      ),
+      call = call
+    )
+  }
+  invisible(detail)
 }

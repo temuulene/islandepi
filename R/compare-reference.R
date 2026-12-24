@@ -169,8 +169,8 @@ islh_compare_reference <- function(
     reference_population = reference_population
   )
   lengths <- lengths(inputs)
-  n <- max(lengths)
-  if (any(lengths == 0L) || any(!lengths %in% c(1L, n))) {
+  n <- .islh_common_length(lengths)
+  if (is.na(n)) {
     .islh_abort(c(
       "The counts and populations must have length 1 or a common length.",
       x = "Lengths are {lengths}."
@@ -292,11 +292,11 @@ islh_compare_reference <- function(
       type = type,
       reference_name = .islh_format_reference_name(reference_name, area_names)
     ),
-    reference_name = reference_name,
-    type = type,
-    per = per,
-    conf = conf,
-    nested = nested,
+    reference_name = rep(reference_name, n),
+    type = rep(type, n),
+    per = rep(per, n),
+    conf = rep(conf, n),
+    nested = rep(nested, n),
     stringsAsFactors = FALSE
   )
 }

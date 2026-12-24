@@ -325,18 +325,24 @@ islh_reporting_completeness <- function(
 
   days <- 0:(max_delay - 1L)
   onset_dates <- as_of - days
+  # Split once, rather than searching every record for each group and day.
+  # Position 1 of each tally is day 0.
+  group_delays <- split(learn$.islh_delay, learn_key)
+  days_ago <- as.numeric(as_of - work$.islh_onset)
+  recent <- days_ago < max_delay
+  group_recent <- split(days_ago[recent], work_key[recent])
   rows <- lapply(seq_len(nrow(groups)), function(g) {
-    delays <- learn$.islh_delay[learn_key == if (pool) 1L else group_key[g]]
-    share <- vapply(days, function(d) mean(delays <= d), numeric(1))
-    if (length(delays) == 0L) {
-      share <- rep(NA_real_, length(days))
+    delays <- group_delays[[if (pool) "1" else as.character(group_key[g])]]
+    arrived <- cumsum(tabulate(delays + 1, nbins = max_delay))
+    share <- if (length(delays) > 0L) {
+      arrived / length(delays)
+    } else {
+      rep(NA_real_, length(days))
     }
-    in_group <- work_key == group_key[g]
-    reported <- vapply(
-      onset_dates,
-      function(day) sum(in_group & work$.islh_onset == day),
-      numeric(1)
-    )
+    reported <- as.numeric(tabulate(
+      group_recent[[as.character(group_key[g])]] + 1,
+      nbins = max_delay
+    ))
     piece <- data.frame(
       onset_date = onset_dates,
       days_since_onset = days,

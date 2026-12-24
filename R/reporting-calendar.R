@@ -63,7 +63,9 @@ islh_reporting_calendar <- function(
       "season_start_month"
     )
   }
-  dates <- .islh_surv_as_date(dates, "dates", timezone = timezone)
+  all_dates <- .islh_surv_as_date(dates, "dates", timezone = timezone)
+  # Work out each date once. A line list repeats few dates many times.
+  dates <- unique(all_dates)
 
   month <- as.integer(format(dates, "%m"))
   year <- as.integer(format(dates, "%Y"))
@@ -107,6 +109,8 @@ islh_reporting_calendar <- function(
       as.numeric(week - first_week_of(season_year)) %/% 7 + 1
     )
   }
+  out <- out[match(all_dates, dates), , drop = FALSE]
+  rownames(out) <- NULL
   out
 }
 

@@ -348,20 +348,19 @@ islh_count_events <- function(
     work,
     dplyr::across(tidyselect::all_of(group_columns))
   )
+  # Counted from the group ids in one step. Evaluating an expression in every
+  # group is most of the running time once there are many sites and days.
+  result <- dplyr::group_keys(grouped)
   if (length(id_name) > 0L) {
-    result <- dplyr::summarise(
-      grouped,
-      count = dplyr::n_distinct(.data[[id_name]]),
-      .groups = "drop"
-    )
+    group <- dplyr::group_indices(grouped)
+    first <- !.islh_pair_duplicated(group, work[[id_name]])
+    result$count <- tabulate(group[first], nbins = nrow(result))
   } else if (length(count_name) > 0L) {
-    result <- dplyr::summarise(
-      grouped,
-      count = sum(.data$.islh_count),
-      .groups = "drop"
-    )
+    # Whole counts held as doubles, so the order of adding cannot matter.
+    group <- dplyr::group_indices(grouped)
+    result$count <- as.vector(rowsum(work$.islh_count, group))
   } else {
-    result <- dplyr::summarise(grouped, count = dplyr::n(), .groups = "drop")
+    result$count <- dplyr::group_size(grouped)
   }
   names(result)[names(result) == ".islh_period_start"] <- "period_start"
   names(result)[names(result) == ".islh_period_end"] <- "period_end"
@@ -427,7 +426,10 @@ islh_count_events <- function(
 
   order_columns <- c(by_names, "period_start")
   if (nrow(result) > 0L) {
-    result <- result[do.call(order, result[order_columns]), , drop = FALSE]
+    # Unnamed, so a grouping column called `method` or `decreasing` is not
+    # taken for an argument of order().
+    keys <- unname(as.list(result[order_columns]))
+    result <- result[do.call(order, keys), , drop = FALSE]
   }
   result <- result[,
     c(

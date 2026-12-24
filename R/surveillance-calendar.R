@@ -71,12 +71,16 @@
       local_time = inherits(x, "POSIXlt")
     )
   } else if (is.character(x) || is.factor(x)) {
-    text <- trimws(as.character(x))
+    # A line list repeats few dates many times, so parse each one once.
+    all_text <- as.character(x)
+    distinct <- unique(all_text)
+    text <- trimws(distinct)
     shape_ok <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", text)
     parsed <- suppressWarnings(as.Date(text, format = "%Y-%m-%d"))
     round_trip <- !is.na(parsed) & format(parsed, "%Y-%m-%d") == text
-    valid <- !missing & shape_ok & round_trip
-    value[valid] <- parsed[valid]
+    at <- match(all_text, distinct)
+    valid <- !missing & (shape_ok & round_trip)[at]
+    value[valid] <- parsed[at][valid]
     invalid <- !missing & !valid
   } else {
     invalid <- !missing
@@ -102,7 +106,8 @@
   if (identical(zone, timezone)) {
     return(invisible(FALSE))
   }
-  shown <- as.Date(format(stamp, "%Y-%m-%d"))
+  # "" is the session time zone.
+  shown <- as.Date(stamp, tz = if (is.na(zone)) "" else zone)
   moved <- !is.na(value) & !is.na(shown) & value != shown
   if (!any(moved)) {
     return(invisible(FALSE))

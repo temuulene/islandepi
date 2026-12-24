@@ -739,3 +739,257 @@ test_that("dynamic text in errors is shown, not evaluated", {
     class = "islh_error"
   )
 })
+
+# Rates bound into one table -------------------------------------------------
+
+test_that("a rate is not compared using another rate's strata", {
+  std <- c(100, 200, 300)
+  north <- islh_dsr(c(1, 2, 3), rep(1000, 3), std)
+  south <- islh_dsr(c(10, 20, 60), rep(1000, 3), std)
+
+  # Binding keeps the first rate's detail on every row, so this used to give
+  # a ratio of 1.
+  for (both in list(rbind(north, south), dplyr::bind_rows(north, south))) {
+    expect_error(
+      islh_dsr_ratio(both[2, ], both[1, ]),
+      "belongs to a different rate",
+      class = "islh_error"
+    )
+    expect_error(
+      islh_dsr_detail(both[2, ]),
+      "belongs to a different rate",
+      class = "islh_error"
+    )
+    expect_error(islh_dsr_detail(both), "holds 2 rates", class = "islh_error")
+    # The first row's detail is its own.
+    expect_equal(islh_dsr_detail(both[1, ]), islh_dsr_detail(north))
+  }
+  expect_equal(islh_dsr_ratio(south, north)$ratio, 115 / 7)
+})
+
+test_that("the same strata under two standards are told apart", {
+  cases <- c(5, 12, 40)
+  population <- c(20000, 25000, 22000)
+  one <- islh_dsr(cases, population, c(3, 3, 2))
+  two <- islh_dsr(cases, population, c(1, 3, 5))
+  both <- rbind(one, two)
+  expect_error(
+    islh_dsr_detail(both[2, ]),
+    "belongs to a different rate",
+    class = "islh_error"
+  )
+})
+
+test_that("a rate can be labelled, trimmed or rounded and still compared", {
+  std <- c(100, 200, 300)
+  north <- islh_dsr(c(1, 2, 3), c(1010, 1020, 1030), std)
+  south <- islh_dsr(c(10, 20, 60), rep(1000, 3), std)
+  expected <- islh_dsr_ratio(south, north)$ratio
+
+  shown <- dplyr::mutate(north, area = "North", rate = round(rate, 1))
+  expect_equal(islh_dsr_ratio(south, shown)$ratio, expected)
+  kept <- dplyr::select(north, rate, per, standard_id)
+  expect_equal(islh_dsr_ratio(south, kept)$ratio, expected)
+})
+
+test_that("a logical NA standard_id is accepted", {
+  expect_identical(
+    islh_dsr(c(1, 2), c(20, 20), c(2, 2), standard_id = NA)$standard_id,
+    NA_character_
+  )
+})
+
+test_that("comparisons on a table with no rows give no rows", {
+  none <- numeric(0)
+  expect_equal(nrow(islh_proportion(none, 20)), 0L)
+  expect_equal(nrow(islh_rate_ratio(none, none, none, none)), 0L)
+  expect_equal(nrow(islh_rate_ratio(none, 100, none, 100)), 0L)
+  for (type in c("rate", "proportion")) {
+    out <- islh_compare_reference(
+      none,
+      none,
+      none,
+      none,
+      nested = TRUE,
+      type = type
+    )
+    expect_equal(nrow(out), 0L)
+  }
+  expect_error(
+    islh_rate_ratio(none, c(1, 2), none, none),
+    "common length",
+    class = "islh_error"
+  )
+})
+
+# Suppressing twice ----------------------------------------------------------
+
+test_that("complementary suppression refuses an already suppressed column", {
+  counts <- data.frame(area = c("a", "b", "c"), cases = c(3, 42, 17))
+  once <- islh_suppress_table(counts, "cases", threshold = 5)
+  # The rule used to find nothing small, leaving one recoverable cell.
+  expect_error(
+    islh_suppress_table(once, "cases", threshold = 5, complementary = TRUE),
+    "already been suppressed",
+    class = "islh_error"
+  )
+  # A column no earlier call touched is unaffected.
+  once$contacts <- c(2, 30, 9)
+  twice <- islh_suppress_table(
+    once,
+    "contacts",
+    threshold = 5,
+    complementary = TRUE
+  )
+  expect_identical(is.na(twice$contacts), c(TRUE, FALSE, TRUE))
+})
+
+# Column names and large numbers ---------------------------------------------
+
+test_that("grouping columns may share a name with an order() argument", {
+  cases <- data.frame(
+    day = as.Date("2026-07-06") + c(0, 1, 1),
+    method = c("PCR", "PCR", "Culture"),
+    decreasing = c("x", "y", "x")
+  )
+  counts <- islh_count_events(cases, day, by = c(method, decreasing))
+  expect_equal(sum(counts$count), 3)
+  expect_identical(unique(counts$method), c("Culture", "PCR"))
+  coverage <- islh_check_coverage(
+    cases,
+    day,
+    by = method,
+    expected = c("PCR", "Culture"),
+    from = "2026-07-07",
+    to = "2026-07-07"
+  )
+  expect_identical(coverage$method, c("Culture", "PCR"))
+})
+
+test_that("large round numbers match and show in full", {
+  # as.character(100000) is "1e+05".
+  numbers <- data.frame(area = c("a", "b"), n = c(100000, 3))
+  text <- data.frame(area = c("a", "b"), n = c("100000", "3"))
+  expect_equal(nrow(islh_compare_outputs(numbers, text, by = "area")), 0L)
+
+  events <- data.frame(
+    id = c(100000, 100000, 7),
+    site = c(200000, 200000, 1),
+    day = as.Date("2026-07-06")
+  )
+  one <- islh_check_events(events, id, day, max_date = "2026-12-31")
+  expect_identical(one$.id, c("100000", "100000"))
+  expect_identical(one$.value, one$.id)
+  two <- islh_check_events(events, c(id, site), day, max_date = "2026-12-31")
+  expect_identical(two$.id[1], "id = 100000, site = 200000")
+
+  # An integer column checked against values typed as doubles.
+  events$code <- c(100000L, 100000L, 3L)
+  codes <- islh_check_events(
+    events,
+    id,
+    day,
+    one_row_per_id = FALSE,
+    max_date = "2026-12-31",
+    allowed = list(code = c(100000, 3))
+  )
+  expect_equal(nrow(codes), 0L)
+})
+
+# Faster paths give the same answers -----------------------------------------
+
+test_that("distinct and pre-aggregated counts match a direct tally", {
+  set.seed(2026)
+  events <- data.frame(
+    id = sample(40, 300, TRUE),
+    site = sample(c("a", "b", NA), 300, TRUE),
+    day = as.Date("2026-07-06") + sample(0:27, 300, TRUE)
+  )
+  window <- list(from = "2026-07-06", to = "2026-08-02")
+  weekly <- islh_count_events(
+    events,
+    day,
+    id = id,
+    by = site,
+    interval = "week",
+    from = window$from,
+    to = window$to
+  )
+  direct <- mapply(
+    function(site, start) {
+      rows <- events$site %in%
+        site &
+        events$day >= start &
+        events$day < start + 7
+      length(unique(events$id[rows]))
+    },
+    weekly$site,
+    weekly$period_start
+  )
+  expect_equal(weekly$count, unname(direct))
+
+  daily <- islh_count_events(
+    events,
+    day,
+    by = site,
+    from = window$from,
+    to = window$to
+  )
+  rows_weekly <- islh_count_events(
+    events,
+    day,
+    by = site,
+    interval = "week",
+    from = window$from,
+    to = window$to
+  )
+  recounted <- islh_count_events(
+    daily,
+    period_start,
+    count = count,
+    by = site,
+    interval = "week"
+  )
+  expect_equal(recounted$count, as.numeric(rows_weekly$count))
+})
+
+test_that("completeness matches the share of delays by day", {
+  events <- data.frame(
+    onset = as.Date("2026-06-01") + c(0, 0, 1, 2, 50, 51, 51),
+    site = c("a", "a", "a", "a", "a", "b", "a")
+  )
+  events$report <- events$onset + c(0, 2, 2, 5, 1, 0, 0)
+  out <- islh_reporting_completeness(
+    events,
+    onset,
+    report,
+    as_of = "2026-07-22",
+    max_delay = 3,
+    maturity = 30,
+    by = site
+  )
+  a <- out[out$site == "a", ]
+  expect_equal(a$days_since_onset, 2:0)
+  expect_equal(a$expected_complete, c(3 / 4, 1 / 4, 1 / 4))
+  expect_equal(a$reported, c(0, 1, 1))
+  # A group with no mature events has nothing to learn from.
+  b <- out[out$site == "b", ]
+  expect_true(all(is.na(b$expected_complete)))
+  expect_equal(b$reported, c(0, 0, 1))
+})
+
+test_that("repeated dates keep their order in the reporting calendar", {
+  dates <- as.Date(c("2026-09-07", "2026-01-01", "2026-09-07"))
+  out <- islh_reporting_calendar(dates, season_start_month = 9)
+  expect_identical(out$date, dates)
+  expect_identical(out$season, c("2026-27", "2025-26", "2026-27"))
+  expect_identical(rownames(out), c("1", "2", "3"))
+})
+
+test_that("repeated text dates are each checked", {
+  text <- c("2026-07-06", "2026-02-30", " 2026-07-06 ", NA, "2026-02-30", "")
+  info <- .islh_surv_date_info(text)
+  expect_identical(info$value[c(1, 3)], rep(as.Date("2026-07-06"), 2))
+  expect_identical(info$invalid, c(FALSE, TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_identical(info$missing, c(FALSE, FALSE, FALSE, TRUE, FALSE, TRUE))
+})

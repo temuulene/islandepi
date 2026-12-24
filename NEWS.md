@@ -65,6 +65,9 @@ the slide figures in islandbrand.
 * `islh_release_copy()` converts `POSIXlt` times to `POSIXct`, takes only the
   named columns from an `sf` table, and refuses matrix, S4 and other classed
   columns it cannot copy without changing them.
+* `islh_suppress_table()` with `complementary = TRUE` refuses a column an
+  earlier call already suppressed. The rule could not see the hidden counts,
+  so it left a single hidden cell that a total gives away.
 
 ## Rates and comparisons
 
@@ -85,6 +88,16 @@ the slide figures in islandbrand.
   when one table uses text and the other a factor.
 * The help for `islh_dsr()` says that `cases` and `population` include strata
   with a zero standard weight.
+* `islh_dsr_ratio()` and `islh_dsr_detail()` stop when the stratum detail does
+  not belong to the rate they are given. Binding rates into one table with
+  `rbind()` or `bind_rows()` keeps only the first rate's detail, so comparing
+  two rows of that table compared the first rate with itself and gave a ratio
+  of 1. Compare the results of `islh_dsr()` before binding them.
+* `islh_dsr()` accepts `standard_id = NA`.
+* `islh_rate_ratio()`, `islh_compare_reference()` and `islh_proportion()` with
+  one denominator return zero rows for empty input.
+* `islh_compare_outputs()` matches a number such as 100000 with the same number
+  read as text. It was compared as `"1e+05"`.
 
 ## Surveillance
 
@@ -117,6 +130,26 @@ the slide figures in islandbrand.
 * `islh_reporting_completeness()` checks every mature record for slow
   arrivals, not only those in the learning window.
 * Whole-number settings such as `periods` refuse `Inf`.
+* `islh_count_events()` and `islh_check_coverage()` work with a grouping column
+  called `method`, `decreasing` or `na.last`.
+* `islh_check_events()` shows identifiers and values such as 100000 in full,
+  not as `"1e+05"`, and `allowed` no longer flags an integer that matches a
+  permitted value.
+
+## Speed
+
+Results are unchanged. Times are for a simulated line list of 300,000 records.
+
+* `islh_reporting_completeness()` over 300 sites takes 0.7 seconds, not 28.
+* `islh_reporting_calendar()` takes 0.8 seconds, not 7.
+* `islh_count_events()` takes 0.4 seconds, not 3, on dates stored as text,
+  and about 1 second, not 3, with `id` or timestamps.
+* `islh_surveillance_baseline()`, `islh_check_coverage()`,
+  `islh_check_events()` with a composite `id`, `islh_compare_periods()` and
+  `islh_suppress_table()` with many `by` groups take a quarter to two thirds
+  of the time.
+* `islh_dsr()` takes less than half the time per call, which shows when a table
+  needs thousands of rates.
 
 ## Messages
 
