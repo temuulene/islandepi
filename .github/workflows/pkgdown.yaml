@@ -9,9 +9,11 @@ name: pkgdown
 permissions:
   contents: read
 
+# One waiting build per branch. A shared group keeps only the newest waiting
+# run, so builds for other pull requests were cancelled without failing.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pkgdown-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -70,6 +72,10 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     needs: build
+    # Only one deployment to the website at a time.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

@@ -1,0 +1,58 @@
+# Measures how much of the package the tests run, and sends the result to
+# Codecov: https://about.codecov.io/
+#
+# Uploads prove who they are with a short-lived GitHub token (OIDC), so there
+# is no Codecov secret to store or renew. A pull request from a fork cannot
+# use OIDC; Codecov accepts those uploads without a token.
+#
+# A failed upload does not fail the job, so a Codecov outage cannot block a
+# merge. A failed test does.
+name: Test coverage
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: r-lib/actions/setup-pandoc@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          extra-packages: |
+            any::covr
+            any::xml2
+          needs: coverage
+      - name: Measure test coverage
+        shell: Rscript {0}
+        run: |
+          coverage <- covr::package_coverage(
+            quiet = FALSE,
+            clean = FALSE,
+            install_path = file.path(Sys.getenv("RUNNER_TEMP"), "package")
+          )
+          print(coverage)
+          covr::to_cobertura(coverage)
+      - name: Send coverage to Codecov
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
+        with:
+          use_oidc: ${{ github.event.pull_request.head.repo.fork != true }}
+          files: ./cobertura.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: false
+      - name: Show test output
+        if: always()
+        shell: bash
+        run: |
+          find "${RUNNER_TEMP}/package" -name 'testthat.Rout*' -exec cat '{}' \; || true
