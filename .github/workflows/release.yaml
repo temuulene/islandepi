@@ -70,7 +70,9 @@ jobs:
           deps <- tools::package_dependencies(
             "islandepi",
             db = installed,
-            which = c("Depends", "Imports", "LinkingTo"),
+            # Not LinkingTo: those packages are only needed to compile, so a
+            # library of Windows binaries does not have them.
+            which = c("Depends", "Imports"),
             recursive = TRUE
           )[[1]]
           base <- rownames(utils::installed.packages(priority = "base"))
