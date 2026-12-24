@@ -1,9 +1,9 @@
 ^islandepi\.Rproj$
 ^\.Rproj\.user$
 ^\.github$
+^codecov\.yml$
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
 ^air\.toml$
 ^data-raw$
-^codecov\.yml$
