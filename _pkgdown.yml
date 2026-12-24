@@ -19,6 +19,8 @@ navbar:
           href: articles/intervals.html
         - text: Routine surveillance
           href: articles/surveillance.html
+        - text: Checking a line list
+          href: articles/line-list-checks.html
         - text: Numbers for slides
           href: articles/slides.html
         - text: BC population and geography data
@@ -32,6 +34,7 @@ articles:
   - title: Surveillance
     contents:
       - surveillance
+      - articles/line-list-checks
   - title: Data access
     contents:
       - bcdata

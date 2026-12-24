@@ -1,0 +1,280 @@
+---
+title: "Checking a line list before analysis"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  warning = FALSE
+)
+```
+
+Tested functions still give wrong answers when the line list they receive is
+wrong. A renamed column, a new sex code or a file loaded twice can all pass
+through an analysis without an error. This article shows how to write down
+what a line list should look like, check each new extract against it, and stop
+when it does not match.
+
+It uses [pointblank](https://rstudio.github.io/pointblank/), a package for
+rule-based data checks. islandepi does not need it for anything else, so
+install it once if you want to follow along:
+
+```{r install, eval=FALSE}
+install.packages("pointblank")
+```
+
+```{r packages}
+library(dplyr)
+library(pointblank)
+library(islandepi)
+```
+
+## Which tool to use
+
+`islh_check_events()` is part of islandepi and covers the checks most line
+lists need: missing or repeated IDs, missing, invalid or out-of-range dates,
+required fields, permitted values and date order. It lists each problem
+record. Start there.
+
+Add pointblank when you want one of these:
+
+- a written list of rules that the team can read and agree on,
+- a report showing every rule, including the ones that passed,
+- some rules that stop the run and others that only warn, or
+- rules that `islh_check_events()` does not have, such as a column's type or
+  an expected range of counts.
+
+## A line list with problems
+
+`islh_outbreak` is a simulated line list bundled with islandepi. No record
+describes a real person. It is clean, so this example damages five records:
+
+```{r damaged}
+line_list <- as_tibble(islh_outbreak) |>
+  mutate(
+    # A repeated ID.
+    case_id = replace(case_id, 2, case_id[1]),
+    # A report date before the onset date.
+    date_reported = replace(date_reported, 3, date_onset[3] - 3),
+    # A missing health service delivery area.
+    hsda = replace(hsda, 4, NA),
+    # A code from another system.
+    sex = replace(sex, 5, "F"),
+    # An impossible age.
+    age = replace(age, 6, 710L)
+  )
+```
+
+## Write the rules
+
+An *agent* holds the rules, and `interrogate()` runs them. Putting both in a
+function means every extract is checked in the same way:
+
+```{r rules}
+check_line_list <- function(data, extract_date, keep_records = FALSE) {
+  # A broken rule warns, unless the rule says that it stops the run.
+  warn <- action_levels(warn_at = 1)
+  stop_run <- action_levels(stop_at = 1)
+
+  create_agent(data, label = "Case line list", actions = warn) |>
+    # The columns the analysis uses exist, and the dates are dates.
+    col_exists(
+      c(case_id, case_type, sex, age, hsda, date_onset, date_reported),
+      actions = stop_run
+    ) |>
+    col_is_date(c(date_onset, date_reported), actions = stop_run) |>
+    # One row per case, with the fields every case needs.
+    rows_distinct(case_id, actions = stop_run) |>
+    col_vals_not_null(c(case_id, date_onset, date_reported, hsda)) |>
+    # Permitted codes and ages. Missing values are left to the rule above.
+    col_vals_in_set(
+      case_type,
+      c("Confirmed", "Probable", "Suspected", NA)
+    ) |>
+    col_vals_in_set(sex, c("Female", "Male", NA)) |>
+    col_vals_between(age, 0, 110, na_pass = TRUE) |>
+    # Dates in order, and none after the extract was taken.
+    col_vals_gte(date_reported, vars(date_onset), na_pass = TRUE) |>
+    col_vals_lte(date_reported, extract_date, na_pass = TRUE) |>
+    interrogate(extract_failed = keep_records)
+}
+```
+
+Adapt the columns, codes and limits to your own line list, and agree on them
+with the data owner. Three choices matter most:
+
+- **What stops the run.** Here, a missing column, a date stored as text and a
+  repeated ID stop it, because any of them makes every count unreliable. The
+  other rules warn.
+- **Where missing values are checked.** `na_pass = TRUE`, or `NA` in the
+  permitted set, keeps a missing value from failing several rules at once.
+- **The extract date.** Pass the date the extract was taken, not today's
+  date, so that rerunning an old report gives the same result.
+
+## Read the report
+
+Printing the agent shows one row per rule:
+
+```{r report}
+checked <- check_line_list(line_list, extract_date = as.Date("2026-03-31"))
+checked
+```
+
+`UNITS` is the number of values checked. `PASS` and `FAIL` give the number and
+the share that passed and failed. A filled circle under `W` marks a rule that
+warned, and one under `S` marks a rule that should stop the run.
+
+The same results are available as a table, for a log or a short summary:
+
+```{r summary}
+rule_results <- get_agent_report(checked, display_table = FALSE)
+
+rule_results |>
+  filter(n_pass < units) |>
+  transmute(rule = type, column = columns, failed = units - n_pass)
+```
+
+## Find the records
+
+To see which records failed, run the checks again with
+`keep_records = TRUE`. Each rule then keeps a copy of the rows that failed it:
+
+```{r extracts}
+with_records <- check_line_list(
+  line_list,
+  extract_date = as.Date("2026-03-31"),
+  keep_records = TRUE
+)
+
+repeated_ids <- rule_results |>
+  filter(type == "rows_distinct") |>
+  pull(i)
+
+get_data_extracts(with_records, i = repeated_ids) |>
+  select(case_id, case_type, age, date_onset, date_reported)
+```
+
+Send the records to the data owner to correct at the source. Do not correct
+them in the analysis script, where the next extract will bring them back.
+
+### Do not share a report that holds records
+
+By default, pointblank puts the failing rows *inside* the HTML report, behind
+a `CSV` button on each rule. Anyone who opens that file can download whole
+case records, even when the report shows only counts on screen. The function
+above turns this off by default with `extract_failed = FALSE`. Use
+`keep_records = TRUE` only for work inside the team, and never save, email or
+publish that version.
+
+## Stop before the analysis
+
+Put a check between reading the data and using it. Because the rules that stop
+the run are marked, the script can tell the two kinds apart:
+
+```{r gate}
+stop_if_unusable <- function(agent) {
+  results <- get_agent_report(agent, display_table = FALSE)
+  # A rule that could not run, such as one on a missing column, counts too.
+  broken <- results |>
+    filter(S %in% TRUE | eval != "OK")
+  if (nrow(broken) > 0) {
+    stop(
+      "The line list failed these checks: ",
+      paste(broken$type, broken$columns, collapse = "; "),
+      call. = FALSE
+    )
+  }
+  invisible(agent)
+}
+```
+
+The damaged line list has a repeated ID, so it stops here:
+
+```{r gate-stops, error=TRUE}
+stop_if_unusable(checked)
+```
+
+The original passes every rule, and the analysis can go on:
+
+```{r gate-passes}
+clean <- check_line_list(islh_outbreak, extract_date = as.Date("2026-03-31"))
+stop_if_unusable(clean)
+all_passed(clean)
+```
+
+A renamed column stops the run too:
+
+```{r gate-column, error=TRUE}
+islh_outbreak |>
+  rename(health_area = hsda) |>
+  check_line_list(extract_date = as.Date("2026-03-31")) |>
+  stop_if_unusable()
+```
+
+## Check that the counts are plausible
+
+Every record can be valid while the file as a whole is wrong: half the records
+missing, or a file loaded twice under new IDs. Comparing counts with an
+expected range catches this.
+
+`islh_seasons` holds simulated weekly counts for earlier seasons. Here, the upper
+limit for each area is its busiest week in those seasons:
+
+```{r limits}
+limits <- islh_seasons |>
+  filter(period_start < as.Date("2025-09-01")) |>
+  summarise(highest = max(count), .by = hsda)
+limits
+```
+
+To show a failure, the line list below has its January cases loaded twice
+under new IDs. Each record passes the checks above:
+
+```{r counts}
+january <- islh_outbreak |>
+  filter(between(date_onset, as.Date("2026-01-05"), as.Date("2026-02-01")))
+
+loaded_twice <- bind_rows(
+  islh_outbreak,
+  january |> mutate(case_id = paste0(case_id, "-2"))
+)
+all_passed(check_line_list(loaded_twice, as.Date("2026-03-31")))
+
+weekly <- loaded_twice |>
+  islh_count_events(
+    date = date_onset,
+    id = case_id,
+    by = hsda,
+    interval = "week",
+    from = "2025-11-03",
+    to = "2026-03-01"
+  ) |>
+  inner_join(limits, by = join_by(hsda))
+
+count_check <- create_agent(weekly, label = "Weekly counts by HSDA") |>
+  col_vals_lte(count, vars(highest), actions = action_levels(warn_at = 1)) |>
+  interrogate()
+
+all_passed(count_check)
+get_data_extracts(count_check, i = 1) |>
+  select(hsda, period_start, count, highest)
+```
+
+A count outside the range is a reason to look, not proof of an error: a real
+outbreak also breaks it. That is why this rule warns and does not stop the
+run. Small counts in this table may need suppression before it is shared.
+
+A count that is too low is harder to judge from the line list alone, because a
+quiet week and a missing file look the same. `islh_check_coverage()` checks
+which files arrived. See
+[Routine surveillance](surveillance.html) for an example.
+
+## Where to go next
+
+- [`islh_check_events()`](../reference/islh_check_events.html) for the
+  built-in record checks.
+- [Routine surveillance](surveillance.html) for the steps after the checks.
+- The [pointblank documentation](https://rstudio.github.io/pointblank/) for
+  the full list of rules.

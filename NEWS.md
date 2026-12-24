@@ -35,6 +35,13 @@ the slide figures in islandbrand.
   `islh_pyll()` takes `age_offset = 0.5` to count from the middle of a year
   of age.
 
+## Checking data
+
+* A new article,
+  [Checking a line list before analysis](https://temuulene.github.io/islandepi/articles/line-list-checks.html),
+  shows how to write rules for a line list with the pointblank package, read
+  the report and stop a script when a rule fails.
+
 ## Disclosure control
 
 * `islh_suppress_table()` with `complementary = TRUE` now also hides a
