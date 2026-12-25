@@ -31,9 +31,12 @@ The LHA populations are BC Stats' 2025 estimates in `islh_lha_population`.
 The case counts and the BC row are simulated.
 
 ```{r data}
+# One made-up rate per 1,000 people for each of the 14 local health areas.
+example_rates <- c(4, 5, 3, 6, 5, 7, 6, 5, 4, 7, 4, 6, 9, 8)
+
 lha <- islh_lha_population |>
   summarise(population = sum(population), .by = c(geography_name, year)) |>
-  mutate(cases = round(population * c(4, 5, 3, 6, 5, 7, 6, 5, 4, 7, 4, 6, 9, 8) / 1000))
+  mutate(cases = round(population * example_rates / 1000))
 
 bc <- data.frame(year = 2025, cases = 26100, population = 5698430)
 ```
@@ -45,13 +48,17 @@ health areas, and the BC row you supply, along with `area_code`, `area_level`
 and `hsda`. Rates come after, from the summed counts and populations, so an
 HSDA rate is not an average of LHA rates.
 
-BC's population needs no building by hand:
-`islh_bc_population("lha", include_bc = TRUE)` returns the provincial total
-beside the local health areas, as rows with `geography == "bc"`. Sum them to
-the same groups as your counts and pass them as `bc`.
+For BC's real population, use `islh_bc_population("lha", include_bc = TRUE)`.
+It returns the provincial total beside the local health areas, in rows with
+`geography == "bc"`. Sum them to the same groups as your counts, add BC's
+cases and pass the result as `bc`.
+
+`islh_crude_rate()` returns several columns at once. Inside `mutate()`, all of
+them are added to the table, and `select()` keeps and renames the ones the
+figures need:
 
 ```{r totals}
-table <- lha |>
+all_areas <- lha |>
   islh_add_totals(
     area = geography_name,
     values = c(cases, population),
@@ -63,18 +70,19 @@ table <- lha |>
     islh_crude_rate(cases, population) |> select(value = rate, lower, upper)
   )
 
-table |>
+all_areas |>
   filter(area_level != "LHA") |>
   select(area, area_level, cases, population, value, lower, upper)
 ```
 
-That is the shape every islandbrand slide figure takes: `area`, `period`,
-`value`, `lower` and `upper`. Because `table` holds every level at once,
-filter on `area_level` to one level plus the comparators before passing it to
-`islandbrand::islh_trend_plot()` or `islandbrand::islh_bar_compare()`:
-`area_level != "LHA"` for the three HSDAs with Island Health and BC, or
-`area_level != "HSDA"` for all 14 local health areas with the comparators
-(which `islh_trend_plot()` draws as an HSDA spotlight plot by default).
+The slide figures in islandbrand take a table with these columns: `area`,
+`period`, `value`, `lower` and `upper`. `all_areas` holds every level at once,
+so filter it before you pass it to `islh_trend_plot()` or
+`islh_bar_compare()`:
+
+- `filter(area_level != "LHA")` keeps the three HSDAs, Island Health and BC.
+- `filter(area_level != "HSDA")` keeps all 14 local health areas, Island Health
+  and BC. `islh_trend_plot()` then draws one panel for each HSDA.
 
 If an LHA is missing from a year, the totals would be too small, so
 `islh_add_totals()` stops and names it. Keep areas with no cases as rows with
@@ -88,7 +96,7 @@ Island Health is part of BC, so the two counts are not independent:
 interval to the ratio readers expect, Island Health against all of BC.
 
 ```{r compare}
-islh <- filter(table, area == "Island Health")
+islh <- all_areas |> filter(area == "Island Health")
 
 callout <- islh_compare_reference(
   islh$cases,
@@ -100,47 +108,56 @@ callout <- islh_compare_reference(
 
 callout |>
   select(value, reference_value, ratio, ratio_lower, ratio_upper, direction)
+
 callout$summary
 ```
 
 `direction` is `"similar"` when the interval for the ratio includes 1. That
 means the data do not show a difference, not that the two are the same.
-By default, `summary` uses short area names (`"BC"`, `"South Island"`) to
-match `islandbrand::islh_stat_callout(callout)` on a slide; pass
-`area_names = "official"` for formal report prose (`"British Columbia"`).
-For wider callout frames, pass `width` in inches to
-`islandbrand::islh_stat_callout()`.
+
+`summary` is the phrase for the slide. It uses short area names, such as "BC"
+and "South Island". For a formal report, add `area_names = "official"` to get
+"British Columbia". To draw the callout itself, pass `callout` to
+`islh_stat_callout()` from islandbrand.
 
 For a proportion, such as vaccine coverage, use `type = "proportion"`. The
-phrase then gives the difference in percentage points (and on a slide tile,
-values of 10% or more round to whole percentages, so 73.2% and 65.3% display
-as 73% and 65%):
+phrase then gives the difference in percentage points. This example compares
+73.2% with 65.3%:
 
 ```{r proportion}
-islh_compare_reference(
-  7320, 10000,
-  reference_cases = 39180, reference_population = 60000,
+coverage <- islh_compare_reference(
+  7320,
+  10000,
+  reference_cases = 39180,
+  reference_population = 60000,
   nested = TRUE,
   type = "proportion",
   per = 100
-)$summary
+)
+
+coverage$summary
 ```
 
 ## The gap between areas
 
 `islh_disparity_ratio()` compares the highest and lowest local health areas,
-either across Island Health or within each HSDA (matching the three panels of
-`islandbrand::islh_trend_plot()`'s HSDA spotlight layout):
+either across Island Health or within each HSDA. Across Island Health:
 
 ```{r gap}
-table |>
+all_areas |>
   filter(area_level == "LHA") |>
   islh_disparity_ratio(value = value, area = area, by = period) |>
   select(highest_area, highest, lowest_area, lowest, ratio)
+```
 
-table |>
+Within each HSDA:
+
+```{r gap-hsda}
+all_areas |>
   filter(area_level == "LHA") |>
   islh_disparity_ratio(value = value, area = area, by = c(period, hsda)) |>
+  # Shorten "South Vancouver Island" to "South" so that the table fits.
+  mutate(hsda = sub(" Vancouver Island", "", hsda)) |>
   select(hsda, highest_area, highest, lowest_area, lowest, ratio)
 ```
 
@@ -152,13 +169,16 @@ areas' intervals.
 ## Change over time
 
 `islh_pct_change()` returns a percentage (`40.9` means 40.9%), not a
-proportion. Format it for a slide with `islandbrand::islh_label_pct()` and
-`scale = 1`; leaving out `scale = 1` would multiply by 100 a second time:
+proportion:
 
 ```{r change}
 change <- islh_pct_change(value = 31, reference = 22)
 change
 ```
+
+To format it for a slide, use `islh_label_pct()` from islandbrand. It expects a
+proportion and multiplies by 100, so add `scale = 1` to say that the number is
+already a percentage:
 
 ```{r change-label, eval=requireNamespace("islandbrand", quietly = TRUE)}
 islandbrand::islh_label_pct(change, scale = 1, sign = TRUE)
@@ -186,8 +206,8 @@ deaths |>
 ```
 
 For a PYLL rate, give `population`: the population younger than 75, not the
-whole population. From `islh_lha_population`, that is the age groups below
-`"75-79"`:
+whole population. The age groups in `islh_lha_population` are in order, so
+`age_group < "75-79"` keeps every group younger than that one:
 
 ```{r pyll-rate}
 under_75 <- islh_lha_population |>
@@ -200,6 +220,7 @@ deaths |>
   summarise(islh_pyll(age, population = under_75, age_offset = 0.5))
 ```
 
-The rate is crude. Island Health's population is older than BC's, so compare
-age-specific rates, or standardize by age, before saying one area's premature
-mortality is higher than another's.
+`pyll_rate` is years lost per 1,000 people younger than 75. It is a crude rate.
+Island Health's population is older than BC's, so compare age-specific rates,
+or standardize by age, before saying one area's premature mortality is higher
+than another's.

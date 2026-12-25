@@ -16,14 +16,14 @@ knitr::opts_chunk$set(
 )
 ```
 
-This guide demonstrates a small, complete workflow for daily or weekly
-surveillance. Every chunk is evaluated when the pkgdown site is built, so the
-tables below are actual package output. Where a function reports something
-worth knowing, such as records it left out or periods it could not count, the
-message is shown.
+This guide walks through a small, complete workflow for daily or weekly
+surveillance. Every example runs when the page is built, so the tables below
+are real package output. Where a function reports something worth knowing, such
+as records it left out or periods it could not count, the message is shown.
 
-The package handles reusable mechanics. It does not decide case definitions,
-alert policy or the public-health response to a statistical exceedance.
+The package does the counting and the calculations. It does not decide case
+definitions, alert policy or how public health should respond when a count is
+above its limit.
 
 ```{r packages}
 library(dplyr)
@@ -237,24 +237,29 @@ completeness |>
 
 ```{r completeness-facts, include=FALSE}
 recent <- completeness |> filter(days_since_onset <= 3)
+# These match the visible chunk below, which readers can copy.
 screen_end <- report_end - 7
 screen_week <- screen_end - 6
 screened <- completeness |>
   filter(between(onset_date, screen_week, screen_end))
 ```
 
-The profile is learned from the `r completeness$delay_records[1]` cases with
+Reading the table, about
+`r round(100 * completeness$expected_complete[completeness$days_since_onset == 3])`%
+of cases with onset three days ago are expected to have been reported by now.
+
+The estimates are learned from the `r completeness$delay_records[1]` cases with
 onset between `r format(completeness$learn_from[1], "%e %B")` and
-`r format(completeness$learn_to[1], "%e %B %Y")`. It rests on one more
-assumption: **recent cases report like the cases it was learned from.** A
+`r format(completeness$learn_to[1], "%e %B %Y")`. They rest on one more
+assumption: **recent cases report like the cases they were learned from.** A
 holiday, a surge that slows case entry, a new data feed or a change in
 testing breaks that. The holidays sit inside this learning window, so if
-reporting was slower then, the profile expects too little of January. Areas
-can also differ: give `by = hsda` for a profile per area, which is unstable
-for small areas (`delay_records` says how many cases each rests on), or
-`pool = TRUE` to learn one profile for all of them. `learn_days` limits
-learning to the most recent mature onsets, which follows a changing system
-more closely but uses fewer cases.
+reporting was slower then, the estimates are too low for late January. Areas
+can also differ: give `by = hsda` for separate estimates per area, which are
+unstable for small areas (`delay_records` says how many cases each rests on).
+Add `pool = TRUE` to keep a row per area but learn one delay pattern from all
+of them. `learn_days` limits learning to the most recent of those older
+onsets, which follows a changing system more closely but uses fewer cases.
 
 `expected_complete` is an estimate from those cases, with uncertainty of its
 own, not a known fraction. Use it to label the last days of an epidemic curve
@@ -270,8 +275,15 @@ recent week that is nearly complete, `r format(screen_week, "%e")` to
 `r format(screen_end, "%e %B")`, at least
 `r floor(100 * min(screened$expected_complete))`% reported on every day, and
 shows the latest days as provisional. When the latest days must be assessed,
-use a method that adjusts for reporting delay, such as
-`surveillance::bodaDelay()` (Salmon et al. 2015).
+use a method that adjusts for reporting delay, such as `bodaDelay()` from the
+surveillance package (Salmon et al. 2015). Charniga et al. (2024) review how to
+estimate and report delays.
+
+```{r screen-week}
+# The screened week: Monday 19 to Sunday 25 January 2026.
+screen_end <- report_end - 7
+screen_week <- screen_end - 6
+```
 
 ## Check which feeds arrived
 
@@ -306,25 +318,35 @@ feed_coverage |>
 
 The files are dated by report, but the counts are by onset. A missing file
 removes the cases reported that day, and their onsets fall over the days
-before it. So an onset day's count is complete only when every file that
-could carry its cases arrived: here, the files from the onset day to 14 days
-later, since almost every case is reported within 14 days of onset (the 99th
-percentile above). An inequality join finds those files for every onset day:
+before it. Almost every case is reported within 14 days of onset: the 99th
+percentiles above are all below 14. So a missing file can affect onsets from
+14 days before its date up to the date itself.
+
+First find the onset days affected. The North Island's two missing files are
+one day apart, so they make one stretch of days:
+
+```{r onset-gaps}
+affected <- feed_coverage |>
+  filter(!received) |>
+  summarise(
+    first_onset = min(period_start) - 14,
+    last_onset = max(period_start),
+    .by = hsda
+  )
+affected
+```
+
+Then list every onset day whose files all arrived, and check that list for
+gaps in the same way as the files:
 
 ```{r onset-coverage, message=TRUE}
-reach <- 14
-
 onset_log <- expand_grid(
   hsda = hsdas,
   onset = seq(window_start, report_end, by = "day")
 ) |>
-  mutate(last_file = pmin(onset + reach, extract_date)) |>
-  inner_join(
-    feed_coverage |> select(hsda, file_date = period_start, received),
-    by = join_by(hsda, onset <= file_date, last_file >= file_date)
-  ) |>
-  summarise(received = all(received), .by = c(hsda, onset)) |>
-  filter(received)
+  left_join(affected, by = "hsda") |>
+  # An area with no missing files has no first_onset, so keep all its days.
+  filter(is.na(first_onset) | onset < first_onset | onset > last_onset)
 
 coverage <- islh_check_coverage(
   onset_log,
@@ -334,7 +356,9 @@ coverage <- islh_check_coverage(
   from = window_start,
   to = report_end
 )
+```
 
+```{r coverage-facts, include=FALSE}
 coverage_gaps <- coverage |>
   filter(!received) |>
   summarise(
@@ -343,22 +367,30 @@ coverage_gaps <- coverage |>
     days = n(),
     .by = hsda
   )
-coverage_gaps
+# The stretch found from the files is the stretch the coverage check reports.
+stopifnot(
+  identical(coverage_gaps$hsda, affected$hsda),
+  coverage_gaps$first == affected$first_onset,
+  coverage_gaps$last == affected$last_onset,
+  coverage_gaps$days == affected$last_onset - affected$first_onset + 1
+)
 ```
 
-Each row of `onset_log` stands for an onset day whose files all arrived, so
-here the message counts onset days. Two missing days of files leave
-`r coverage_gaps$days` days of the North Island's onset counts,
-`r format(coverage_gaps$first, "%e")` to
+The message calls each row a submission, but here a row is an onset day. Two
+missing days of files leave `r coverage_gaps$days` days of the North Island's
+onset counts, `r format(coverage_gaps$first, "%e")` to
 `r format(coverage_gaps$last, "%e %B")`, incomplete. Treating only the onset
 days 29 and 30 January as unknown would be simpler, and a reasonable rule of
 thumb when delays are short, but it would call the North's screened week
 complete when some of its cases were in the missing files.
 
+If an area's missing files are more than 14 days apart, work out a separate
+stretch for each one.
+
 Keep `coverage` with the report. The snapshot below uses it to show the North
 Island's total as unknown. `complete` there means every expected file arrived
 for those days. It does not mean their counts have stopped growing: that is
-what the completeness profile above describes.
+what the completeness table above describes.
 
 ## Create complete daily counts
 
@@ -404,8 +436,8 @@ weekly <- daily |>
 weekly |> slice_head(n = 6)
 ```
 
-The result uses period start and end dates rather than a hand-built week number.
-That removes special January and December corrections from report scripts.
+The result gives each week by its start and end dates, not by a week number,
+so report scripts need no special rules for weeks that cross New Year.
 
 Summing daily counts into weeks is safe here because each case has one record.
 With `id`, `islh_count_events()` counts distinct people within each day, so a
@@ -415,7 +447,7 @@ than one day, and summing it warns when that number is not zero. To count
 people per week in that case, recount the line list with
 `interval = "week"`.
 
-## Calculate a transparent baseline
+## Calculate a baseline
 
 A reference period should describe what is usual for the time of year. For a
 seasonal illness, that means the same weeks in earlier seasons, often with a
@@ -480,22 +512,23 @@ south_matched <- matched |> filter(hsda == "South Vancouver Island")
 ```
 
 The South Island's reference weeks run from `r south_spread$lowest` to
-`r south_spread$highest` cases, because each season peaks at a different
-height and in a different week. The default screen, the mean plus two
-standard deviations, gives a limit of `r round(south_matched$upper_limit)`,
+`r south_spread$highest` cases, because each season peaks at a different height
+and in a different week. The default limit is the mean plus two standard
+deviations, with the standard deviation made slightly larger because the mean
+itself comes from only `r south_matched$reference_n` weeks. That gives a limit
+of `r round(south_matched$upper_limit)`,
 `r format(round(south_matched$upper_limit / south_matched$reference_mean, 1), nsmall = 1)`
-times the mean, so a week has to be far above usual before it is flagged.
-That screen has low sensitivity on skewed, seasonal counts.
-`method = "quantile"` describes the spread without assuming it is
-symmetric, and the model-based method below allows for trend and
-seasonality.
+times the mean, so a week has to be far above usual before it is flagged. That
+screen has low sensitivity on skewed, seasonal counts. `method = "quantile"`
+describes the spread without assuming it is symmetric, and the model-based
+method below allows for trend and seasonality.
 
 ### A counterexample: an early-season reference
 
 A reference from earlier in the same season answers a different question. The
 next chunk uses the first eight weeks of this season, November and December,
 only to show the difference. Do not copy it for a seasonal disease: it
-compares peak-season weeks with the start of the season, so it flags weeks
+compares peak-season weeks with the start of the season, so it can flag weeks
 that are ordinary for the time of year.
 
 ```{r baseline}
@@ -520,23 +553,29 @@ baseline |>
   select(hsda, reference_n, reference_mean, upper_limit)
 ```
 
-`reference_n` and `reference_adjustment` make the calculation auditable. The
-adjustment is derived from the number of periods rather than hardcoded.
-`method = "range"` returns the historical minimum and maximum, while
-`method = "quantile"` uses the supplied probabilities.
+The arguments spell out the choices behind the limit:
 
-The default screen is strictly above `upper_limit`. Choose
-`comparison = "at_or_above"` explicitly to include equality. A zero current
-count against a zero limit is unflagged by default. These are descriptive
-screens, not calibrated outbreak probabilities or 95% prediction limits.
-Mean-SD references require at least two observations, and all requested
-reference periods must be present and complete. Reference dates and method
-parameters are retained in `attr(baseline, "islh_reference")`.
+- `method = "mean_sd"` uses the mean plus `multiplier` standard deviations.
+  `"range"` uses the lowest and highest reference counts, and `"quantile"`
+  uses the percentiles you give in `probs`.
+- `prediction_adjustment = TRUE` makes the standard deviation slightly larger
+  when there are few reference weeks.
+- `minimum_periods` stops the calculation when there are too few reference
+  weeks.
+
+The result also says how many weeks each limit rests on (`reference_n`).
+Every reference week you ask for must be in the data, and must be a whole
+week.
+
+These limits describe past counts. They are not a tested outbreak probability
+or a 95% prediction limit.
 
 ## Screen the most recent complete week
 
 The snapshot puts the seven days of the screened week beside the matched
-reference, with the coverage check deciding which counts are known:
+reference. It uses the coverage check to decide which counts are known. A week
+is flagged only when its total is *above* the upper limit; set
+`comparison = "at_or_above"` to flag a total equal to the limit too:
 
 ```{r snapshot, message=TRUE}
 snapshot <- islh_surveillance_snapshot(
@@ -560,13 +599,13 @@ known <- snapshot |> filter(hsda %in% hsdas, complete)
 flagged <- known |> filter(exceeds_reference %in% TRUE) |> pull(hsda)
 ```
 
-The North Island's total is unknown, because files that could carry its
-cases did not arrive, and so is the `All` row: a total that silently missed
-those cases would understate the week. Of the two areas with complete data,
+The North Island's total is unknown, because files that could carry its cases
+did not arrive, and so is the `All` row: a total that silently missed those
+cases would understate the week. Of the two areas with complete data,
 `r if (length(flagged) == 0) "neither is" else paste(flagged, collapse = " and ")`
 `r if (length(flagged) == 1) "is" else if (length(flagged) > 1) "are"` above
-the upper limit for this time of year in earlier seasons. A flag is a signal
-to look at, not a finding.
+the upper limit for this time of year in earlier seasons. A flag is a signal to
+look at, not a finding.
 
 Against the early-season reference, the same week looks different:
 
@@ -588,40 +627,37 @@ early |>
     matched |> select(hsda, matched_limit = upper_limit),
     by = join_by(hsda)
   ) |>
-  mutate(across(ends_with("limit"), \(x) round(x, 1)))
+  mutate(across(ends_with("limit"), function(x) round(x, 1)))
 ```
 
 ```{r early-facts, include=FALSE}
 south_early <- early |> filter(hsda == "South Vancouver Island")
 ```
 
-The early-season limits are a fraction of the matched ones, because November
-is quieter than late January. The South Island's `r south_early$total` cases
-sit just under its early-season limit of
+The early-season limits are much lower than the matched ones, for two reasons.
+Counts are lower on average in November and December than in late January. And
+eight weeks from one season vary less than the same weeks across several
+seasons, so the standard deviation is smaller. The South Island's
+`r south_early$total` cases sit just under its early-season limit of
 `r round(south_early$upper_limit, 1)`, and far under the matched limit of
 `r round(south_matched$upper_limit)`. Against a reference from the wrong time
-of year, an ordinary late-January week looks borderline, and a slightly
-busier one would be flagged. The full table also holds the seven daily
-columns and every reference statistic.
+of year, an ordinary late-January week looks borderline, and a slightly busier
+one would be flagged. The full table also holds the seven daily columns and
+every reference statistic.
 
-The seven displayed daily counts add to one weekly total, so the weekly
-baseline above is comparable with `total`. A seven-day total must not be
-compared with a baseline calculated from individual daily counts, and the
-function refuses to: both tables carry the reporting period they were built
-with, and mismatched durations stop with an error rather than producing a table
-whose limits are seven times too small. If you display a different window,
-calculate the baseline from historical totals of that same duration.
+The total covers seven days, so its limit must come from weekly counts too. A
+limit calculated from daily counts would be far too low. The tables remember
+the period they were built with, and the function stops if the two do not
+match. If you show a different number of days, calculate the baseline from past
+totals of that same length.
 
-Metadata travels as attributes, and transformations may keep stale attributes
-or drop them. The functions check the actual period alignment and coverage. If
-you reshape a table between steps, name the reporting period explicitly: pass
-`interval` to `islh_surveillance_baseline()`, or `baseline_interval` to
-`islh_surveillance_snapshot()` for limits that came from somewhere else
-entirely, such as last season's totals held in a spreadsheet.
+A table can lose this information when you reshape it. If that happens, name
+the period yourself: use `interval` in `islh_surveillance_baseline()`, or
+`baseline_interval` in `islh_surveillance_snapshot()` for limits that came from
+somewhere else, such as a spreadsheet.
 
-The daily columns, `total` and baseline fields are ordinary data. Export them
-with the package required by the report, or pass the result to
-`islandbrand::islh_gt()` or `islandbrand::islh_flextable()`.
+The result is an ordinary data frame. Export it as usual, or pass it to
+`islh_gt()` or `islh_flextable()` from islandbrand for a branded table.
 
 Only use `include_total = TRUE` when the groups are mutually exclusive. If a
 record can contribute to more than one group, calculate the overall total from
@@ -641,6 +677,7 @@ daily |>
   ) |>
   mutate(
     count = if_else(received, count, NA),
+    # Shorten "South Vancouver Island" to "South" for the column names.
     hsda = sub(" Vancouver Island", "", hsda)
   ) |>
   select(onset_date = period_start, hsda, count) |>
@@ -660,9 +697,8 @@ Every row names the dates it covers.
 
 `islh_seasons` holds the final counts of every season, this one included. For
 a report written on 1 February, take the earlier seasons from it and this
-season from the cases reported by then. `bind_rows()` keeps the first table's
-metadata, which no longer describes the joined table, so the calls that
-follow name the interval:
+season from the cases reported by then. Because `series` joins two tables, the
+calls that use it say that each row is one week (`interval = "week"`):
 
 ```{r series}
 current_season <- events |>
@@ -699,7 +735,11 @@ comparison |>
   as_tibble() |>
   filter(hsda != "North Vancouver Island") |>
   select(hsda, comparison, current, reference, ratio, ratio_lower, ratio_upper) |>
-  mutate(across(starts_with("ratio"), \(x) round(x, 2)))
+  mutate(
+    # Shorten "South Vancouver Island" to "South" so that the table fits.
+    hsda = sub(" Vancouver Island", "", hsda),
+    across(starts_with("ratio"), function(x) round(x, 2))
+  )
 ```
 
 ```{r compare-facts, include=FALSE}
@@ -739,16 +779,16 @@ islh_reporting_calendar(
 ## Model-based detection
 
 The baselines above are descriptive screens. `islh_farrington()` runs the
-improved Farrington algorithm from the surveillance package on weekly counts:
+improved Farrington algorithm (Noufaily et al. 2013) from the surveillance
+package (Salmon et al. 2016) on weekly counts:
 for each week it fits a quasi-Poisson model to comparable weeks in earlier
 years, allowing for trend, seasonality and overdispersion, and flags a count
 above the model's upper limit.
 
-`alpha` sets that limit, and it is nominal. The default threshold,
-`"nbPlugin"`, plugs the estimated negative binomial parameters into the
-limit without allowing for the uncertainty in estimating them, so
-`alpha = 0.05` is not the false-alarm rate you will see in practice. The
-method also needs several years of history.
+`alpha` sets that limit. The default is `alpha = 0.05`, but do not read it as
+a false-alarm rate of 5%: the limit does not allow for the uncertainty in the
+model's own estimates, so the rate you see in practice will differ. The method
+also needs several years of history.
 
 The same comparability decision applies here. With `years_back = 5`, weeks
 in January 2026 would learn from the 2020-21 season, which the matched
@@ -802,8 +842,7 @@ cat(
 the last 4 weeks is set aside by the method's low-count rule, and shows
 `"low_count_rule"` with a missing `alarm`: it was not assessed, which is not the
 same as quiet. Show the status in any table of results. `low_count` and
-`low_count_weeks` change the rule, and the settings used are recorded in
-`attr(detection, "islh_farrington")`.
+`low_count_weeks` change the rule.
 
 Assess only weeks that are nearly complete, as here. The model compares a
 week with complete earlier weeks, so a week still being reported looks quiet.
@@ -944,20 +983,20 @@ zeros. The `All` total is unknown too.
 
 ## Plot the counts
 
-`islandepi` intentionally returns data rather than imposing a figure style. Use
-`islandbrand::islh_epi_curve()` to create the Island Health figure:
+`islandepi` returns data, not figures. Use `islh_epi_curve()` from islandbrand
+to draw an epidemic curve in the Island Health style. `islh_setup()` applies
+the style, including the font:
 
-```{r plot-setup, include=FALSE, eval=requireNamespace("islandbrand", quietly = TRUE)}
-# R CMD check replays this code on the pdf device, which stops on a font
-# family it does not know. islh_setup() picks a family that is installed.
-islandbrand::islh_setup(format = "plots", quiet = TRUE)
+```{r plot-setup, eval=requireNamespace("islandbrand", quietly = TRUE)}
+library(islandbrand)
+islh_setup(format = "plots", quiet = TRUE)
 ```
 
 ```{r plot-example, eval=requireNamespace("islandbrand", quietly = TRUE), fig.width=8, fig.height=4.5, fig.alt="Stacked weekly case counts by health service delivery area from 3 November 2025 to 1 February 2026, counting the cases reported by 1 February. Cases rise to a first peak of 72 in the week of 8 December, dip over the holidays and peak again at 75 in the week of 19 January. The last week shows 43 cases and is incomplete. South Island in blue has the most cases each week, followed by Central Island in fern and North Island in thistle."}
 weekly |>
   # Short labels keep the legend on one line.
-  mutate(area = islandbrand::islh_area_name(hsda, "short")) |>
-  islandbrand::islh_epi_curve(
+  mutate(area = islh_area_name(hsda, "short")) |>
+  islh_epi_curve(
     date = period_start,
     count = count,
     fill = area,
@@ -969,47 +1008,44 @@ weekly |>
       "Source: simulated outbreak (islh_outbreak). Not real surveillance data."
     )
   ) +
-  islandbrand::scale_fill_islh_area("hsda", name = NULL)
+  scale_fill_islh_area("hsda", name = NULL)
 ```
 
-The published package website installs `islandbrand` and evaluates this example.
-When this vignette is built on a computer without `islandbrand`, only the plot
-is skipped; all analytical examples still run.
+## Things to check in your own data
 
-## Coverage and reporting calendar
+**Dates with a time of day.** Times are converted to Vancouver time before
+events are counted by day; use `timezone` to change this. Databases often label
+local times as UTC. Converting those moves early-morning events to the previous
+day, so a warning says when a conversion changes any date. The timestamps
+section of `?islh_count_events` shows how to fix it.
 
-Timestamp conversion defaults to `America/Vancouver`; supply `timezone` to
-change the reporting calendar explicitly. A database driver often labels
-local clock times as UTC, and converting those moves early-morning events to
-the previous day. A warning says when a conversion moves any date, and the
-timestamps section of `?islh_count_events` shows how to settle it. Both the first and last incomplete
-periods are excluded by default from counts, and a message says how many
-events that left out. Preaggregated weekly counts cannot be relabelled to a
-different week start.
+**Part weeks.** Weeks at the start or end of the window that are not complete
+are left out, and a message says how many events that removed. You cannot turn
+weekly counts that start on Monday into weeks that start on Sunday: go back to
+the line list.
 
-Snapshots fail on missing source periods by default. Use
-`missing_periods = "missing"` to propagate unknown values and `complete = FALSE`.
-Use `missing_periods = "zero"` only after confirming those absent records mean
-zero activity; that decision is recorded in `islh_screening`. Event-grid
-completion likewise assumes that `from` and `to` describe confirmed coverage;
-use `islh_check_coverage()` to confirm it.
+**Missing days.** `islh_surveillance_snapshot()` stops when a day is missing
+from the counts. Use `missing_periods = "missing"` to show the total as unknown
+instead. Use `missing_periods = "zero"` only when you have confirmed that no row
+means no cases. `islh_count_events(fill = TRUE)` also fills empty days with
+zeros, so use `islh_check_coverage()` to confirm that the data arrived.
 
-Grouping columns must not share a name with a column the functions create,
-such as `total`, `complete` or `upper_limit`. Rename them first; the functions
-stop rather than overwrite the group labels.
+**Column names.** A grouping column cannot have the same name as a column the
+functions create, such as `total`, `complete` or `upper_limit`. Rename it
+first.
 
-A table without the metadata `islh_count_events()` records must say what one
-row covers: pass `source_interval` to the snapshot, or `interval` to the
-baseline and comparison functions. The functions only work it out themselves
-for consecutive days, because rows a week apart could be weekly totals or
-daily counts with days missing.
+**Counts from somewhere else.** If your counts did not come from
+`islh_count_events()`, say what one row covers: use `source_interval` in the
+snapshot, or `interval` in the baseline and comparison functions. Rows a week
+apart could be weekly totals, or daily counts with days missing, so the
+functions ask instead of guessing.
 
 ## Before anything leaves the team
 
 Apply the approved suppression rule with `islh_suppress_table()`, then share a
 copy made with `islh_release_copy()`, which keeps only the columns you name
-and none of the package's working information. Keep the working objects, the
-coverage check and the suppression audit with the report's working notes.
+and none of the extra information the package adds. Keep the working tables,
+the coverage check and the suppression audit with the report's working notes.
 
 ## References
 

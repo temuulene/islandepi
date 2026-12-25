@@ -21,13 +21,18 @@ has_plots <- requireNamespace("islandbrand", quietly = TRUE) &&
   requireNamespace("ggplot2", quietly = TRUE)
 ```
 
-```{r plot-setup, include=FALSE, eval=has_plots}
-islandbrand::islh_setup(format = "plots", quiet = TRUE)
-```
-
 ```{r packages}
 library(dplyr)
 library(islandepi)
+```
+
+The charts use ggplot2, with the Island Health style from islandbrand.
+`islh_setup()` applies that style to every chart that follows:
+
+```{r plot-packages, eval=has_plots}
+library(ggplot2)
+library(islandbrand)
+islh_setup(format = "plots", quiet = TRUE)
 ```
 
 A rate on its own looks exact. "89.5 per 100,000" reads as a precise fact, but
@@ -37,8 +42,8 @@ plausibly be from the one printed.
 
 This article works through five situations that come up in PHASE products. In
 each one, the point estimate alone invites a wrong conclusion, and the
-interval guards against it. Every example is evaluated when the website is built,
-so the printed values are actual package output.
+interval guards against it. Every example runs when the page is built, so the
+results you see are real package output.
 
 ## Every case is counted. Why an interval?
 
@@ -84,7 +89,7 @@ chance variation, so a prediction interval is wider.
 
 Island Health's 14 local health areas (LHAs) range from about 2,200 people to
 about 259,000. The populations below are BC Stats' 2025 estimates. The case
-counts in this article are illustrative.
+counts in this article are made up.
 
 ```{r lha}
 lha <- islh_lha_population |>
@@ -104,8 +109,9 @@ same <- lha |>
     islh_crude_rate(cases, population) |> select(rate, lower, upper)
   )
 
+# Round for display only.
 same |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)))
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 ```
 
 ```{r same-facts, include=FALSE}
@@ -118,23 +124,24 @@ Both rates are about 90 per 100,000. In Greater Victoria the interval runs from
 `r round(100 * (1 - victoria$lower / victoria$rate))`% below the rate to
 `r round(100 * (victoria$upper / victoria$rate - 1))`% above it. In Vancouver
 Island West it runs from `r round(west$lower)` to `r round(west$upper)`. One
-more case there would add `r round(1 / west$population * 1e5)` per 100,000 to
+more case there would add `r round(1 / west$population * 100000)` per 100,000 to
 the rate. Without the interval, a reader cannot tell these two numbers apart.
 
 For a given confidence level and method, the relative width of a rate's
 interval, its width compared with the rate itself, depends almost entirely on
 the number of events. The population sets the scale: the same count in a
 smaller population gives a higher rate and an interval that is wider in rate
-units, but no wider relative to the rate. The table shows the relative width
-for different counts, using the exact Poisson interval (Garwood 1936):
+units, but no wider relative to the rate. The table shows how far each limit
+is from the count, as a percentage of it, using the exact Poisson interval
+(Garwood 1936):
 
 ```{r width-by-count}
 tibble(events = c(1, 2, 5, 10, 20, 50, 100, 500)) |>
   mutate(
     islh_ci_poisson(events, method = "exact") |> select(lower, upper),
-    below_estimate = sprintf("%.0f%%", 100 * (lower / events - 1)),
-    above_estimate = sprintf("+%.0f%%", 100 * (upper / events - 1)),
-    across(c(lower, upper), \(x) round(x, 1))
+    percent_below = round(100 * (1 - lower / events)),
+    percent_above = round(100 * (upper / events - 1)),
+    across(c(lower, upper), function(x) round(x, 1))
   )
 ```
 
@@ -152,7 +159,8 @@ similar, small areas tend to fill both ends, because their rates vary most by
 chance.
 
 To show this, give every LHA exactly the same underlying rate, 50 per 100,000
-per year, and simulate one year of cases:
+per year, and simulate one year of cases. `rpois()` draws a random Poisson
+count for each area, and `set.seed()` makes the draw the same every time:
 
 ```{r league-table}
 set.seed(61)
@@ -160,18 +168,18 @@ true_rate <- 50
 
 league <- lha |>
   mutate(
-    cases = stats::rpois(n(), population * true_rate / 1e5),
+    cases = rpois(n(), population * true_rate / 100000),
     islh_crude_rate(cases, population) |> select(rate, lower, upper)
   ) |>
   arrange(desc(rate))
 
 league |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)))
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 ```
 
 ```{r league-facts, include=FALSE}
-top <- league |> slice_head(n = 1)
-bottom <- league |> slice_tail(n = 1)
+top <- league |> slice_max(rate, n = 1)
+bottom <- league |> slice_min(rate, n = 1)
 covered <- league |>
   filter(lower <= true_rate, upper >= true_rate) |>
   nrow()
@@ -198,40 +206,26 @@ from `r top$cases` cases. `r bottom$lha` comes last at
 `r fold`-fold gap between two areas with identical risk, produced by chance
 alone.
 
-The intervals tell the real story. `r if (covered == nrow(league)) "All 14" else paste(covered, "of the 14")`
+The intervals tell the real story.
+`r if (covered == nrow(league)) "All 14" else paste(covered, "of the 14")`
 intervals contain the true rate of 50. The two areas at the extremes are among
 the smallest, and their intervals are among the widest.
 
 ```{r league-plot, eval=has_plots, fig.height=5.5, fig.alt=league_alt}
 league |>
-  mutate(lha = factor(lha, levels = rev(lha))) |>
-  ggplot2::ggplot(ggplot2::aes(x = rate, y = lha)) +
-  ggplot2::geom_vline(
-    xintercept = true_rate,
-    linetype = "dashed",
-    colour = islandbrand::islh_hex("grey", 50)
+  # Keep the areas in order of rate, with the highest at the top.
+  mutate(lha = reorder(lha, rate)) |>
+  ggplot(aes(x = rate, y = lha)) +
+  geom_vline(xintercept = true_rate, linetype = "dashed") +
+  geom_pointrange(
+    aes(xmin = lower, xmax = upper),
+    colour = islh_brand("primary")
   ) +
-  ggplot2::geom_pointrange(
-    ggplot2::aes(xmin = lower, xmax = upper),
-    colour = islandbrand::islh_brand("primary")
-  ) +
-  ggplot2::annotate(
-    "text",
-    x = true_rate,
-    y = nrow(league) + 0.9,
-    label = "True rate in every area",
-    hjust = -0.05,
-    size = 3.5
-  ) +
-  ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = c(0.6, 1.4))) +
-  ggplot2::labs(
+  labs(
     x = "Cases per 100,000 (95% confidence interval)",
     y = NULL,
-    title = paste0(
-      "Same underlying risk, a ",
-      fold,
-      "-fold range of observed rates"
-    ),
+    title = "Same underlying risk, very different observed rates",
+    subtitle = "The dashed line is the true rate in every area",
     caption = "Simulated cases; populations from BC Stats 2025 estimates."
   )
 ```
@@ -244,11 +238,10 @@ narrows as the population grows, because larger areas vary less.
 
 An area outside the funnel deserves a closer look. An area inside it does not
 stand out from the rest, however high it sits in a ranked list. Draw two
-funnels: 95% limits and 99.8% limits (Spiegelhalter 2005). The levels are
-nominal. Counts are whole numbers, the limits are interpolated between them,
-and the funnel's centre is itself estimated from the same areas, so the
-chance of an area crossing them is close to, but not exactly, 1 in 20 and
-1 in 500.
+funnels: 95% limits and 99.8% limits (Spiegelhalter 2005). By chance alone,
+an area falls outside them about 1 time in 20 and 1 time in 500. These chances
+are approximate, because counts are whole numbers and the funnel's centre is
+itself estimated from the same areas.
 
 This is a **crude-rate Poisson funnel**. Its limits treat each area's count
 as Poisson, with expected cases equal to the population times the pooled
@@ -263,42 +256,55 @@ Real counts often vary more than Poisson counts, which widens the funnel, and
 the overall rate is itself an estimate. Being outside the funnel warrants
 review. It does not establish poor performance, and it does not explain why.
 
-Poisson counts are whole numbers, so funnel limits read straight from
-`stats::qpois()` jump in steps. Spiegelhalter (2005) interpolates between the
-steps to give smooth limits:
+The limits come from `qpois()`, which gives the count that a Poisson variable
+stays at or below with a given probability. That count is always a whole
+number, so the limits would jump in steps. Spiegelhalter (2005) smooths the
+steps, and this function does the same. You can copy it as it is:
+
+```{r funnel-function}
+# `expected` is the number of cases an area would have at the overall rate.
+# `p` is the probability below the limit: 0.025 and 0.975 give 95% limits,
+# and 0.001 and 0.999 give 99.8% limits.
+funnel_limit <- function(p, expected) {
+  # The limit as a whole number of cases.
+  whole <- qpois(p, expected)
+  # How far that whole number overshoots p, as a share of one case.
+  overshoot <- (ppois(whole, expected) - p) / dpois(whole, expected)
+  # Take the overshoot off, but never go below zero cases.
+  pmax(whole - overshoot, 0)
+}
+```
+
+To draw the funnel, calculate the limits for a range of populations. Each limit
+is a number of cases, so divide by the population to get a rate:
 
 ```{r funnel-data}
-funnel_limit <- function(p, expected) {
-  r <- stats::qpois(p, expected)
-  step <- (stats::ppois(r, expected) - p) / stats::dpois(r, expected)
-  pmax(r - step, 0)
-}
+overall <- sum(league$cases) / sum(league$population) * 100000
 
-overall <- sum(league$cases) / sum(league$population) * 1e5
+funnel <- tibble(population = seq(1500, 300000, by = 100)) |>
+  mutate(
+    expected = population * overall / 100000,
+    lower_998 = funnel_limit(0.001, expected) / population * 100000,
+    lower_95 = funnel_limit(0.025, expected) / population * 100000,
+    upper_95 = funnel_limit(0.975, expected) / population * 100000,
+    upper_998 = funnel_limit(0.999, expected) / population * 100000
+  )
+```
 
-# Limits for a rate per 100,000, given each population.
-rate_limits <- function(population, overall) {
-  expected <- population * overall / 1e5
-  tibble(
-    lower_998 = funnel_limit(0.001, expected),
-    lower_95 = funnel_limit(0.025, expected),
-    upper_95 = funnel_limit(0.975, expected),
-    upper_998 = funnel_limit(0.999, expected)
-  ) |>
-    mutate(across(everything(), \(x) x / population * 1e5))
-}
+Then check how many of the 14 areas have a count inside their own 95% limits:
 
-funnel <- tibble(
-  population = exp(seq(log(1500), log(300000), length.out = 300))
-) |>
-  mutate(rate_limits(population, overall))
-
+```{r funnel-check}
 league_check <- league |>
   mutate(
-    rate_limits(population, overall),
-    inside = between(rate, lower_95, upper_95)
+    expected = population * overall / 100000,
+    inside = between(
+      cases,
+      funnel_limit(0.025, expected),
+      funnel_limit(0.975, expected)
+    )
   )
-sum(league_check$inside)
+
+league_check |> count(inside)
 ```
 
 ```{r funnel-facts, include=FALSE}
@@ -316,33 +322,37 @@ funnel_alt <- sprintf(
   round(overall),
   top$lha, round(top$rate), bottom$lha, round(bottom$rate)
 )
-limit_colour <- if (has_plots) islandbrand::islh_hex("grey", 45)
 ```
 
 ```{r funnel-plot, eval=has_plots, fig.alt=funnel_alt}
-funnel |>
-  ggplot2::ggplot(ggplot2::aes(x = population)) +
-  ggplot2::geom_line(ggplot2::aes(y = lower_998), linetype = "dotted", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = upper_998), linetype = "dotted", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = lower_95), linetype = "dashed", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = upper_95), linetype = "dashed", colour = limit_colour) +
-  ggplot2::geom_hline(yintercept = overall, colour = limit_colour) +
-  ggplot2::geom_point(
+# The highest and lowest areas, to label on the chart.
+extremes <- league |>
+  filter(rate == max(rate) | rate == min(rate))
+
+ggplot(funnel, aes(x = population)) +
+  geom_line(aes(y = lower_998), linetype = "dotted", colour = "grey40") +
+  geom_line(aes(y = upper_998), linetype = "dotted", colour = "grey40") +
+  geom_line(aes(y = lower_95), linetype = "dashed", colour = "grey40") +
+  geom_line(aes(y = upper_95), linetype = "dashed", colour = "grey40") +
+  geom_hline(yintercept = overall, colour = "grey40") +
+  geom_point(
     data = league,
-    ggplot2::aes(y = rate),
-    colour = islandbrand::islh_brand("primary"),
+    aes(y = rate),
+    colour = islh_brand("primary"),
     size = 2.5
   ) +
-  ggplot2::geom_text(
-    data = bind_rows(top, bottom),
-    ggplot2::aes(y = rate, label = lha),
-    hjust = -0.12,
+  geom_text(
+    data = extremes,
+    aes(y = rate, label = lha),
+    # Put each label to the left of its point.
+    hjust = 1.1,
     size = 3.5
   ) +
-  ggplot2::scale_x_log10(
+  scale_x_log10(
+    limits = c(400, 300000),
     labels = function(x) format(x, big.mark = ",", scientific = FALSE)
   ) +
-  ggplot2::labs(
+  labs(
     x = "Population (log scale)",
     y = "Cases per 100,000",
     title = "Every area sits inside the funnel",
@@ -369,68 +379,72 @@ The simulation below uses the real age structure of every LHA from
 rising steeply with age:
 
 ```{r by-age}
-age_rates <- islh_lha_population |>
-  distinct(age_group) |>
-  mutate(
-    from_age = as.numeric(sub("[-+].*", "", age_group)),
-    rate = 10 * exp(0.05 * from_age)
-  )
-
 set.seed(111)
 by_age <- islh_lha_population |>
   summarise(population = sum(population), .by = c(geography_name, age_group)) |>
-  inner_join(
-    age_rates,
-    by = join_by(age_group),
-    relationship = "many-to-one",
-    unmatched = "error"
-  ) |>
-  mutate(cases = stats::rpois(n(), population * rate / 1e5))
+  rename(lha = geography_name) |>
+  mutate(
+    # The five-year groups are in order: group 1 starts at age 0, group 2 at 5.
+    youngest_age = 5 * (as.integer(age_group) - 1),
+    # The same rate per 100,000 in every area, about 5% higher per year of age.
+    rate = 10 * exp(0.05 * youngest_age),
+    cases = rpois(n(), population * rate / 100000)
+  )
+```
 
-# Reference rates: Island Health's own rate at each age.
+The reference rates are Island Health's own rate at each age. Multiply them by
+each area's population to get its expected cases:
+
+```{r expected-cases}
 reference_rates <- by_age |>
   summarise(reference_rate = sum(cases) / sum(population), .by = age_group)
 
 areas <- by_age |>
-  inner_join(reference_rates, by = join_by(age_group)) |>
-  # summarise() reads each new column in the expressions after it, so the
-  # area's total population comes last.
+  left_join(reference_rates, by = "age_group") |>
   summarise(
-    aged_65_plus = sum(population[from_age >= 65]) / sum(population),
+    total_population = sum(population),
+    share_65 = sum(population[youngest_age >= 65]) / total_population,
     observed = sum(cases),
     expected = sum(population * reference_rate),
-    population = sum(population),
-    .by = geography_name
-  ) |>
-  mutate(
-    crude_rate = observed / population * 1e5,
-    ratio = observed / expected
+    .by = lha
   )
+```
 
-crude_overall <- sum(areas$observed) / sum(areas$population) * 1e5
+Now check each area against both funnels. The crude funnel expects every area
+to have the same crude rate. The standardized funnel uses the expected cases
+just calculated, which allow for age:
+
+```{r two-funnels}
 areas <- areas |>
   mutate(
-    crude_outside = !between(
-      crude_rate,
-      funnel_limit(0.025, population * crude_overall / 1e5) / population * 1e5,
-      funnel_limit(0.975, population * crude_overall / 1e5) / population * 1e5
+    crude_rate = observed / total_population * 100000,
+    crude_expected = total_population * sum(observed) / sum(total_population),
+    outside_crude = !between(
+      observed,
+      funnel_limit(0.025, crude_expected),
+      funnel_limit(0.975, crude_expected)
     ),
-    ratio_outside = !between(
-      ratio,
-      funnel_limit(0.025, expected) / expected,
-      funnel_limit(0.975, expected) / expected
+    ratio = observed / expected,
+    outside_ratio = !between(
+      observed,
+      funnel_limit(0.025, expected),
+      funnel_limit(0.975, expected)
     )
   )
 
 areas |>
-  select(geography_name, aged_65_plus, crude_rate, ratio, crude_outside, ratio_outside) |>
-  arrange(desc(aged_65_plus)) |>
-  mutate(across(c(aged_65_plus, ratio), \(x) round(x, 2)), crude_rate = round(crude_rate))
+  select(lha, share_65, crude_rate, outside_crude, ratio, outside_ratio) |>
+  arrange(desc(share_65)) |>
+  mutate(
+    share_65 = round(share_65, 2),
+    crude_rate = round(crude_rate),
+    ratio = round(ratio, 2)
+  )
 ```
 
 ```{r by-age-facts, include=FALSE}
-crude_flagged <- sum(areas$crude_outside)
-ratio_flagged <- sum(areas$ratio_outside)
+crude_flagged <- sum(areas$outside_crude)
+ratio_flagged <- sum(areas$outside_ratio)
 ratio_alt <- sprintf(
   paste(
     "Funnel plot of the ratio of observed to expected cases against the",
@@ -443,19 +457,14 @@ ratio_alt <- sprintf(
 )
 ```
 
-Against a crude-rate funnel, `r crude_flagged` of the 14 areas fall outside
-the 95% limits, the older areas above and the younger ones below, although
-every area has the same risk at every age. Against the age-standardized
-funnel, `r if (ratio_flagged == 0) "none does" else paste(ratio_flagged, "do")`.
+Against a crude-rate funnel, `r crude_flagged` of the 14 areas fall outside the
+95% limits, although every area has the same risk at every age. The ones above
+the funnel have older populations, and the one below it has the youngest.
+Against the age-standardized funnel,
+`r if (ratio_flagged == 0) "none does" else paste(ratio_flagged, "do")`.
 
 ```{r ratio-funnel, eval=has_plots, fig.alt=ratio_alt}
-ratio_funnel <- tibble(
-  expected = exp(seq(
-    log(0.8 * min(areas$expected)),
-    log(1.25 * max(areas$expected)),
-    length.out = 300
-  ))
-) |>
+ratio_funnel <- tibble(expected = seq(3, 500, by = 0.1)) |>
   mutate(
     lower_998 = funnel_limit(0.001, expected) / expected,
     lower_95 = funnel_limit(0.025, expected) / expected,
@@ -463,29 +472,25 @@ ratio_funnel <- tibble(
     upper_998 = funnel_limit(0.999, expected) / expected
   )
 
-ratio_funnel |>
-  ggplot2::ggplot(ggplot2::aes(x = expected)) +
-  ggplot2::geom_line(ggplot2::aes(y = lower_998), linetype = "dotted", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = upper_998), linetype = "dotted", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = lower_95), linetype = "dashed", colour = limit_colour) +
-  ggplot2::geom_line(ggplot2::aes(y = upper_95), linetype = "dashed", colour = limit_colour) +
-  ggplot2::geom_hline(yintercept = 1, colour = limit_colour) +
-  ggplot2::geom_point(
+ggplot(ratio_funnel, aes(x = expected)) +
+  geom_line(aes(y = lower_998), linetype = "dotted", colour = "grey40") +
+  geom_line(aes(y = upper_998), linetype = "dotted", colour = "grey40") +
+  geom_line(aes(y = lower_95), linetype = "dashed", colour = "grey40") +
+  geom_line(aes(y = upper_95), linetype = "dashed", colour = "grey40") +
+  geom_hline(yintercept = 1, colour = "grey40") +
+  geom_point(
     data = areas,
-    ggplot2::aes(y = ratio),
-    colour = islandbrand::islh_brand("primary"),
+    aes(y = ratio),
+    colour = islh_brand("primary"),
     size = 2.5
   ) +
-  ggplot2::scale_x_log10() +
-  ggplot2::labs(
+  scale_x_log10() +
+  labs(
     x = "Expected cases (log scale)",
     y = "Observed / expected",
     title = "Age-standardized, every area is within the limits",
-    caption = paste(
-      "Indirectly standardized to Island Health's age-specific rates; simulated cases.",
-      "Dashed: 95% limits. Dotted: 99.8% limits.",
-      sep = "\n"
-    )
+    subtitle = "Indirectly standardized to Island Health's rate at each age",
+    caption = "Dashed: 95% limits. Dotted: 99.8% limits. Simulated cases."
   )
 ```
 
@@ -503,9 +508,9 @@ change in population. A headline might read "Cases up 57%".
 
 Compare two rates with a rate ratio and the interval for that ratio.
 `islh_rate_ratio()` gives the exact interval for the ratio of two Poisson
-rates, conditional on their total (Breslow and Day 1987); it is the interval
-`stats::poisson.test()` gives, and it works across the rows of a table. Put
-the later period, or the group of interest, first:
+rates (Breslow and Day 1987). It is the same interval that R's
+`poisson.test()` gives, but it also works across the rows of a table. Put the
+later period, or the group of interest, first:
 
 ```{r small-change}
 comox <- tibble(year = c(2024, 2025), cases = c(14, 22), population = 80091)
@@ -513,7 +518,7 @@ comox <- tibble(year = c(2024, 2025), cases = c(14, 22), population = 80091)
 comox |>
   mutate(
     islh_crude_rate(cases, population) |> select(rate, lower, upper),
-    across(c(rate, lower, upper), \(x) round(x, 1))
+    across(c(rate, lower, upper), function(x) round(x, 1))
   )
 
 comox_change <- islh_rate_ratio(
@@ -551,9 +556,14 @@ nanaimo <- tibble(year = c(2024, 2025), cases = c(160, 205), population = 133395
   mutate(islh_crude_rate(cases, population) |> select(rate, lower, upper))
 
 nanaimo |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)))
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 
-nanaimo_change <- islh_rate_ratio(205, 133395, 160, 133395)
+nanaimo_change <- islh_rate_ratio(
+  cases = 205,
+  population = 133395,
+  reference_cases = 160,
+  reference_population = 133395
+)
 nanaimo_change |>
   select(ratio, lower, upper) |>
   round(2)
@@ -584,8 +594,8 @@ stricter level than 5%.
 A directly standardized rate is a weighted sum of age-specific rates. Its
 uncertainty comes from each age group's count, population and weight, so it
 cannot be recovered from the total cases and total population. Comparing
-those totals with `islh_rate_ratio()` or `stats::poisson.test()` compares the
-crude rates, whatever the rates on the page say.
+those totals with `islh_rate_ratio()` compares the crude rates, whatever the
+rates on the page say.
 
 `islh_dsr_ratio()` compares two rates from `islh_dsr()` or
 `islh_dsr_joined()` with Fay's F interval, built for standardized rates
@@ -597,13 +607,13 @@ the same risk at every age but very different age structures:
 standard <- islh_standard_population("canada_2011")
 
 standardized_rate <- function(area) {
-  area_by_age <- by_age |> filter(geography_name == area)
+  area_by_age <- by_age |> filter(lha == area)
   islh_dsr_joined(
     events = area_by_age |> select(age_group, cases),
     population = area_by_age |> select(age_group, population),
     standard = standard,
     by = "age_group",
-    standard_id = standard$standard_id[1]
+    standard_id = "canada_2011"
   )
 }
 
@@ -620,23 +630,24 @@ standardized_ratio <- islh_dsr_ratio(oceanside, western)
 
 bind_rows(crude = crude_ratio, standardized = standardized_ratio, .id = "rates") |>
   select(rates, ratio, lower, upper, method) |>
-  mutate(across(c(ratio, lower, upper), \(x) round(x, 2)))
+  mutate(across(c(ratio, lower, upper), function(x) round(x, 2)))
 ```
 
 ```{r dsr-facts, include=FALSE}
 share_old <- areas |>
-  filter(geography_name %in% c("Oceanside", "Western Communities")) |>
-  select(geography_name, aged_65_plus)
+  filter(lha %in% c("Oceanside", "Western Communities")) |>
+  select(lha, share_65)
 ```
 
-Oceanside's population is `r round(100 * share_old$aged_65_plus[share_old$geography_name == "Oceanside"])`%
-aged 65 and over, the Western Communities' only
-`r round(100 * share_old$aged_65_plus[share_old$geography_name == "Western Communities"])`%.
-The crude ratio, `r round(crude_ratio$ratio, 2)`, is the difference in age
-structure. The standardized ratio, `r round(standardized_ratio$ratio, 2)`
-(`r round(standardized_ratio$lower, 2)` to `r round(standardized_ratio$upper, 2)`),
-removes it, and its interval is wider because the comparison now rests on
-the age groups separately.
+Oceanside's population is
+`r round(100 * share_old$share_65[share_old$lha == "Oceanside"])`% aged 65 and
+over, the Western Communities' only
+`r round(100 * share_old$share_65[share_old$lha == "Western Communities"])`%.
+The crude ratio, `r round(crude_ratio$ratio, 2)`, comes from that difference in
+age structure. The standardized ratio, `r round(standardized_ratio$ratio, 2)`
+(`r round(standardized_ratio$lower, 2)` to
+`r round(standardized_ratio$upper, 2)`), removes it. Its interval is wider,
+because some age groups hold few cases but carry a lot of weight.
 
 Both rates must use the same standard population, and their counts must be
 independent: different areas, or one area in two separate periods. An area
@@ -666,7 +677,7 @@ follow_up <- tibble(
   )
 
 follow_up |>
-  mutate(across(c(proportion, lower, upper), \(x) round(x, 1)))
+  mutate(across(c(proportion, lower, upper), function(x) round(x, 1)))
 ```
 
 Both teams reached 90%. The large team's interval is under 3 points wide, so
@@ -691,21 +702,17 @@ the estimate.
 ### Tables
 
 Give each estimate its interval in the same cell or the next column. Write the
-range with "to" rather than a hyphen, which is easy to misread as a minus sign:
+range with "to" rather than a hyphen, which is easy to misread as a minus sign.
+`sprintf()` puts numbers into text: each `%.1f` is replaced by the next number,
+with one decimal place.
 
 ```{r format-table}
-format_interval <- function(estimate, lower, upper, digits = 1) {
-  fmt <- function(x) formatC(x, format = "f", digits = digits, big.mark = ",")
-  sprintf("%s (%s to %s)", fmt(estimate), fmt(lower), fmt(upper))
-}
-
 league |>
   arrange(lha) |>
-  transmute(
-    LHA = lha,
-    Cases = cases,
-    `Rate per 100,000 (95% CI)` = format_interval(rate, lower, upper)
+  mutate(
+    rate_ci = sprintf("%.1f (%.1f to %.1f)", rate, lower, upper)
   ) |>
+  select(LHA = lha, Cases = cases, `Rate per 100,000 (95% CI)` = rate_ci) |>
   slice_head(n = 5)
 ```
 
@@ -715,13 +722,14 @@ interval method and confidence level in the table notes. `islh_crude_rate()`,
 columns.
 
 For branded HTML and Word tables, pass the formatted data frame to
-`islandbrand::islh_gt()` or `islandbrand::islh_flextable()`.
+`islh_gt()` or `islh_flextable()` from islandbrand.
 
 ### Figures
 
 Show intervals as error bars or dot-and-whisker charts for areas and groups,
 and as a shaded band for a trend over time. The islandbrand article
-[Surveillance figures](https://temuulene.github.io/islandbrand/articles/surveillance.html#showing-uncertainty)
+[Surveillance
+figures](https://temuulene.github.io/islandbrand/articles/surveillance.html#showing-uncertainty)
 shows both in the Island Health style.
 
 Avoid bar charts of small-area rates without intervals. A bar's length implies
