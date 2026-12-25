@@ -22,7 +22,7 @@ rule-based data checks. islandepi does not need it for anything else, so
 install it once if you want to follow along:
 
 ```{r install, eval=FALSE}
-install.packages("pointblank")
+install.packages("pointblank", type = "binary")
 ```
 
 ```{r packages}

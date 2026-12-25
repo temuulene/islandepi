@@ -53,20 +53,22 @@ remotes::install_github(
 ```
 
 If GitHub answers "API rate limit exceeded", many people on the same network
-have installed within the hour. Wait an hour, or use the release files below.
+have installed within the hour. Wait an hour, then run the commands again.
 
-### A specific version, or no access to GitHub
+Install with `remotes`, as shown here, rather than `pak`: Island Health laptops
+block the program `pak` uses to unpack files.
+
+### A specific version
 
 To install a version your team has approved, add its tag from the
-[Releases page](https://github.com/temuulene/islandepi/releases) to the name,
-such as `"temuulene/islandepi@vX.Y.Z"`.
+[Releases page](https://github.com/temuulene/islandepi/releases) to the name:
 
-Each release also publishes the Windows ZIP, the standalone installer
-`install-phase.R` and a manifest of the dependency versions it was built with.
-Release files appear only after release checks pass and the ZIP has been
-test-installed into an empty library. To install from them, without GitHub
-access or with exact dependency versions, follow
-[the release installation guide](inst/INSTALL.md).
+```r
+remotes::install_github(
+  "temuulene/islandepi@v0.2.0",
+  type = "binary", upgrade = "always", build = FALSE
+)
+```
 
 Record both package versions and `sessionInfo()` with every report.
 
@@ -229,4 +231,5 @@ describes how a release is made.
 
 `islandepi` is public so staff can install it without a GitHub account, but it
 is licensed for Island Health work: employees, contractors and partners may
-use, copy, modify and distribute it for that purpose. See [LICENSE](LICENSE).
+use, copy, modify and distribute it for that purpose. See
+[LICENSE](https://github.com/temuulene/islandepi/blob/main/LICENSE).

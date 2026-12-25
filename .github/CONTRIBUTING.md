@@ -121,6 +121,10 @@ To release a version:
 3. Tag that commit `vX.Y.Z`, matching `DESCRIPTION`, and push the tag. The
    workflow publishes the release files once every job has passed.
 
+Staff install from GitHub with `remotes::install_github()`, which takes the
+latest code on `main` unless they name a tag. Keep the install steps in the
+README, and link to them from anywhere else.
+
 ## Prose
 
 The README, articles, messages and release notes are written for Island Health

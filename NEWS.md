@@ -1,3 +1,10 @@
+# islandepi (development version)
+
+* Staff install from GitHub with `remotes::install_github()`, and the README is
+  the one place that explains how. The separate guide to installing from
+  release files is gone, and its old address leads to the README. The licence
+  link on the website works again.
+
 # islandepi 0.2.0
 
 This release adds helpers for slides and reports, life expectancy, tighter

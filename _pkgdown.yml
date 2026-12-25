@@ -6,6 +6,10 @@ template:
     base_font: "BC Sans"
     heading_font: "BC Sans"
 
+# The install guide that lived here is now part of the home page.
+redirects:
+  - ["inst/INSTALL.html", "index.html#installing"]
+
 navbar:
   structure:
     left: [intro, articles, reference, news]
