@@ -33,8 +33,7 @@ remotes::install_github(
 
 No Rtools, Git, GitHub account or token is needed. The
 [README](https://github.com/temuulene/islandepi#installing) shows how to
-install `islandbrand` at the same time, a specific version, or the release
-files.
+install `islandbrand` at the same time, or a specific version.
 
 ```{r packages}
 library(dplyr)

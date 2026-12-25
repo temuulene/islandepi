@@ -91,13 +91,13 @@ jobs:
             row.names = FALSE
           )
 
-      # Install the binary the way staff do: the published installer, a new
-      # empty library, and CRAN binaries for the dependencies. The installer
+      # Install the binary with the published installer into a new, empty
+      # library, with CRAN binaries for the dependencies. The installer
       # then loads the package and runs a small calculation.
       #
       # The script goes in a file: Rscript on Windows crashed when it was passed
       # with -e.
-      - name: Clean install with the staff installer
+      - name: Clean install with the published installer
         if: matrix.config.artifact == 'zip'
         shell: bash
         run: |
@@ -139,7 +139,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: package-zip
-      - name: Clean install on the current R with the staff installer
+      - name: Clean install on the current R with the published installer
         shell: bash
         run: |
           clean="$RUNNER_TEMP/clean-library"
