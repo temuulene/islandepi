@@ -17,9 +17,9 @@ knitr::opts_chunk$set(
 ```
 
 `islandepi` provides small, tested functions for routine public health
-analysis. Every example on this page is evaluated when the website is built,
-so the printed values are actual package output. The examples use dplyr and
-tidyr, which `islandepi` installs with itself.
+analysis. Every example on this page runs when the page is built, so the
+results you see are real package output. The examples use dplyr and tidyr,
+which are installed along with `islandepi`.
 
 To install it on Windows, restart R, then run:
 
@@ -42,8 +42,9 @@ library(tidyr)
 library(islandepi)
 ```
 
-The package implements calculation mechanics. It does not choose the
-suppression threshold, standard population or interval method for a release.
+The package does the calculations. It does not choose the suppression
+threshold, standard population or interval method for a release: those
+decisions stay with you.
 
 Every rate, proportion and standardized rate below comes with a confidence
 interval. Report the interval with the estimate. The article
@@ -65,14 +66,20 @@ examples, how leaving it out leads to wrong conclusions.
 | Add HSDA, Island Health and BC totals | `islh_add_totals()` | Long table with every level |
 | Compare an area with a reference for a slide | `islh_compare_reference()` | One row: values, ratio, direction, phrase |
 | Percent change, gap ratio, years of life lost | `islh_pct_change()`, `islh_disparity_ratio()`, `islh_pyll()` | Number or one row per group |
+| Life expectancy, with an interval | `islh_life_expectancy()` | One row per group and age |
 | Get a published standard population | `islh_standard_population()` | Age bands with weights |
 | See which strata drive a standardized rate | `islh_dsr_detail()` | One row per stratum |
 | Hide small counts | `islh_suppress()` | Numeric or labelled character vector |
 | Apply suppression to a table | `islh_suppress_table()` | Updated data frame |
+| See what was hidden, and why | `islh_suppression_audit()` | One row per hidden cell |
+| Make a copy that is safe to share | `islh_release_copy()` | Plain data frame |
 | Round counts | `islh_round_base()` | Numeric vector |
 | Compare with an existing report | `islh_compare_outputs()` | Differences, one row per cell |
 | Retrieve BC denominators | `islh_bc_population()` | Tidy population table |
-| Retrieve BC boundaries | `islh_bc_geography()` | Standardized `sf` object |
+| Retrieve BC boundaries | `islh_bc_geography()` | Map boundaries (an `sf` object) |
+
+The functions for counts over time, such as `islh_count_events()`, are in
+[Routine surveillance](surveillance.html).
 
 ## Example data
 
@@ -90,10 +97,11 @@ islh_outbreak |>
 
 The denominators are real: `islh_lha_population` holds BC Stats' estimates of
 each local health area's population on 1 July 2025, by sex and five-year age
-group, as `islh_bc_population()` returns them.
+group.
 
 ```{r population-data}
 islh_lha_population |>
+  select(geography_name, year, sex, age_group, population) |>
   slice_head(n = 4)
 ```
 
@@ -119,17 +127,19 @@ hsdas <- c(
   "Central Vancouver Island",
   "North Vancouver Island"
 )
-period <- "3 November 2025 to 8 March 2026 (18 weeks)"
 
-# Count every area and age band, including any band with no admissions.
-admissions <- islh_outbreak |>
+# Admissions with onset in the 18 weeks.
+hospital <- islh_outbreak |>
   filter(
     !is.na(date_admission),
     between(date_onset, as.Date("2025-11-03"), as.Date("2026-03-08"))
-  ) |>
+  )
+
+# Count every area and age band, including any band with no admissions.
+admissions <- hospital |>
   mutate(age_group = islh_age_group(age, breaks = "broad")) |>
   count(hsda, age_group, name = "cases") |>
-  complete(hsda = hsdas, age_group, fill = list(cases = 0L))
+  complete(hsda = hsdas, age_group, fill = list(cases = 0))
 
 admissions
 ```
@@ -140,16 +150,23 @@ it would change the weights. `complete()` adds it back as a zero, because
 `groups` argument do the same for counts over time.
 
 The denominators come from `islh_lha_population`, grouped into the same three
-bands. In a real analysis, retrieve current estimates with
-`islh_bc_population()` and save them with their provenance: see the BC data
-article. The standard is the 2011 Canadian population in the same bands.
+bands. `islh_age_group()` needs an age in years, so the code first works out
+the youngest age in each five-year group. The standard is the 2011 Canadian
+population in the same bands.
+
+In a real analysis, download current estimates with `islh_bc_population()`,
+which can return the bands you need directly, and save them with a note of
+where they came from. See
+[BC population and geography data](bcdata.html).
 
 ```{r workflow-denominators}
-# The first age in each five-year group, such as 65 for "65-69".
-band_start <- function(age_group) as.numeric(sub("[-+].*", "", age_group))
+# The groups are in order: group 1 starts at age 0, group 2 at age 5,
+# group 3 at age 10, and so on.
+population_by_age <- islh_lha_population |>
+  mutate(youngest_age = 5 * (as.integer(age_group) - 1))
 
-hsda_age_population <- islh_lha_population |>
-  mutate(age_group = islh_age_group(band_start(age_group), breaks = "broad")) |>
+hsda_age_population <- population_by_age |>
+  mutate(age_group = islh_age_group(youngest_age, breaks = "broad")) |>
   summarise(population = sum(population), .by = c(hsda, age_group))
 
 standard <- islh_standard_population("canada_2011", age_breaks = c(0, 20, 65))
@@ -159,35 +176,43 @@ hsda_age_population |>
 ```
 
 Each area's rate comes from `islh_dsr_joined()`, which lines the three tables
-up by key and stops if any of them is missing an age band:
+up by age group and stops if any of them is missing one. It works on one area
+at a time, so this short function picks out an area's rows first:
 
 ```{r workflow-rates}
-hsda_rate <- function(area) {
+hsda_rate <- function(area, case_table, population_table, standard_table) {
   islh_dsr_joined(
-    admissions |> filter(hsda == area) |> select(age_group, cases),
-    hsda_age_population |> filter(hsda == area) |> select(age_group, population),
-    standard,
+    events = case_table |> filter(hsda == area) |> select(age_group, cases),
+    population = population_table |>
+      filter(hsda == area) |>
+      select(age_group, population),
+    standard = standard_table,
     by = "age_group",
-    standard_id = standard$standard_id[1]
+    standard_id = "canada_2011"
   )
 }
 
-rates <- tibble(hsda = hsdas) |>
-  reframe(
-    hsda_rate(hsda) |> select(cases, population, rate, lower, upper),
-    .by = hsda
-  ) |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)), period = period)
+south <- hsda_rate(
+  "South Vancouver Island", admissions, hsda_age_population, standard
+)
+central <- hsda_rate(
+  "Central Vancouver Island", admissions, hsda_age_population, standard
+)
+north <- hsda_rate(
+  "North Vancouver Island", admissions, hsda_age_population, standard
+)
+
+rates <- bind_rows(south, central, north) |>
+  mutate(hsda = hsdas) |>
+  select(hsda, cases, population, rate, lower, upper) |>
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 
 rates
 ```
 
 ```{r workflow-facts, include=FALSE}
 widest <- rates |> slice_max(upper - lower, n = 1)
-north_south <- islh_dsr_ratio(
-  hsda_rate("North Vancouver Island"),
-  hsda_rate("South Vancouver Island")
-)
+north_south <- islh_dsr_ratio(north, south)
 ```
 
 Every rate carries its 95% Fay-Feuer interval. With `r widest$cases`
@@ -197,24 +222,20 @@ admissions, `r widest$hsda`'s interval runs from `r widest$lower` to
 Before saying one area's rate is higher than another's, compare them with a
 ratio and its interval, not by their order in the table. These are
 standardized rates, so use `islh_dsr_ratio()`, which is built for them.
-Comparing their total admissions and populations with `islh_rate_ratio()`
-or `stats::poisson.test()` would compare the crude rates instead:
+Giving their total admissions and populations to `islh_rate_ratio()` would
+compare the crude rates instead:
 
 ```{r workflow-compare}
-islh_dsr_ratio(
-  hsda_rate("North Vancouver Island"),
-  hsda_rate("South Vancouver Island")
-) |>
+islh_dsr_ratio(north, south) |>
   select(ratio, lower, upper, method)
 ```
 
-The North Island's rate is estimated at
-`r round(north_south$ratio, 1)` times the South Island's, but the interval,
-`r round(north_south$lower, 2)` to `r round(north_south$upper, 1)`, is
-compatible with the North's rate being half the South's or nearly four times
-it. Nine admissions cannot say more. The
-[intervals article](intervals.html#comparing-two-rates) explains the
-methods.
+The North Island's rate is estimated at `r round(north_south$ratio, 1)` times
+the South Island's, but the interval, `r round(north_south$lower, 2)` to
+`r round(north_south$upper, 1)`, is compatible with the North's rate being half
+the South's or nearly four times it. With only `r widest$cases` admissions in
+the North, the data cannot say more. The [intervals
+article](intervals.html#comparing-two-rates) explains the methods.
 
 ### Check the age bands
 
@@ -227,44 +248,35 @@ differences *between* bands.
 
 So the bands are a trade-off. Finer bands adjust more completely; broader
 bands give fewer empty or sparse strata and narrower intervals. For a
-production indicator, use the age bands of the series you compare with, and
-check how much the result moves when bands are pooled:
+regular indicator, use the age bands of the series you compare with, and
+check how much the result moves with finer bands. Here are the same steps with
+five bands:
 
 ```{r band-sensitivity}
-rates_with <- function(breaks) {
-  counts <- islh_outbreak |>
-    filter(
-      !is.na(date_admission),
-      between(date_onset, as.Date("2025-11-03"), as.Date("2026-03-08"))
-    ) |>
-    mutate(age_group = islh_age_group(age, breaks = breaks)) |>
-    count(hsda, age_group, name = "cases") |>
-    complete(hsda = hsdas, age_group, fill = list(cases = 0L))
-  population <- islh_lha_population |>
-    mutate(age_group = islh_age_group(band_start(age_group), breaks = breaks)) |>
-    summarise(population = sum(population), .by = c(hsda, age_group))
-  weights <- islh_standard_population("canada_2011", age_breaks = breaks)
-  rate_for <- function(area) {
-    islh_dsr_joined(
-      counts |> filter(hsda == area) |> select(age_group, cases),
-      population |> filter(hsda == area) |> select(age_group, population),
-      weights,
-      by = "age_group",
-      standard_id = weights$standard_id[1]
-    )
-  }
+five_bands <- c(0, 20, 45, 65, 80)
 
-  tibble(hsda = hsdas) |>
-    reframe(rate_for(hsda) |> select(rate, lower, upper), .by = hsda)
-}
+admissions_5 <- hospital |>
+  mutate(age_group = islh_age_group(age, breaks = five_bands)) |>
+  count(hsda, age_group, name = "cases") |>
+  complete(hsda = hsdas, age_group, fill = list(cases = 0))
 
-bind_rows(
-  `three bands` = rates_with(c(0, 20, 65)),
-  `five bands` = rates_with(c(0, 20, 45, 65, 80)),
-  .id = "age_bands"
-) |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 2))) |>
-  arrange(hsda)
+population_5 <- population_by_age |>
+  mutate(age_group = islh_age_group(youngest_age, breaks = five_bands)) |>
+  summarise(population = sum(population), .by = c(hsda, age_group))
+
+standard_5 <- islh_standard_population("canada_2011", age_breaks = five_bands)
+
+rates_5 <- bind_rows(
+  hsda_rate("South Vancouver Island", admissions_5, population_5, standard_5),
+  hsda_rate("Central Vancouver Island", admissions_5, population_5, standard_5),
+  hsda_rate("North Vancouver Island", admissions_5, population_5, standard_5)
+)
+
+tibble(
+  hsda = hsdas,
+  three_bands = round(c(south$rate, central$rate, north$rate), 2),
+  five_bands = round(rates_5$rate, 2)
+)
 ```
 
 Here five bands, which split off the 80+ group, move each rate by less than
@@ -273,15 +285,18 @@ That will not always hold. Check it whenever areas differ in how old their
 oldest residents are, and report the bands used.
 
 Last, apply the release rule and make the copy that leaves the team. The
-threshold here is illustrative; use the approved rule for the release:
+threshold here is only an example; use the approved rule for the release.
+`linked` names the columns to hide along with a small count:
 
 ```{r workflow-release}
-checked <- islh_suppress_table(
-  rates,
-  "cases",
-  threshold = 5,
-  linked = list(cases = c("rate", "lower", "upper"))
-)
+checked <- rates |>
+  mutate(period = "3 Nov 2025 to 8 Mar 2026") |>
+  islh_suppress_table(
+    cols = "cases",
+    threshold = 5,
+    linked = list(cases = c("rate", "lower", "upper"))
+  )
+
 released <- islh_release_copy(
   checked,
   c("hsda", "period", "cases", "rate", "lower", "upper")
@@ -289,9 +304,10 @@ released <- islh_release_copy(
 released
 ```
 
-`checked` is the working object, with its suppression audit for reviewers.
-`released` is the plain table to share. It keeps the period, so the rates
-cannot be mistaken for annual ones.
+Every count is above 5, so nothing is hidden this time. `checked` is your
+working table, and it carries a record of what was hidden for reviewers.
+`released` is the plain table to share. It names the period, so nobody takes
+the rates for annual ones.
 
 ## Group ages
 
@@ -318,17 +334,20 @@ before calculating a rate rather than silently dropping them.
 ## Crude rates
 
 `islh_crude_rate()` returns the numerator and denominator beside the estimate
-and confidence limits, making the calculation easy to audit.
+and confidence limits, so the calculation is easy to check.
 
 The case counts are every case in the simulated outbreak, onsets from
 3 November 2025 to 6 March 2026. The denominators are BC Stats' 2025
 population estimates for each health service delivery area, so the rates are
 cases per 100,000 people over the whole wave, not per year.
 
-Keep counts and denominators in separate tables and join them on explicit
-keys. `islh_join_denominator()` stops if a count has no denominator, if the
-denominator table has more than one row for a key, or if a key is text in one
-table and a number in the other:
+Keep counts and denominators in separate tables and join them by name or
+code. `islh_join_denominator()` stops if a count has no denominator, if the
+denominator table has more than one row for an area, or if an area code is
+text in one table and a number in the other.
+
+`islh_crude_rate()` returns several columns at once. Inside `mutate()`, all of
+them are added to the table, and `select()` keeps the ones you want:
 
 ```{r crude-rate}
 hsda_population <- islh_lha_population |>
@@ -344,24 +363,25 @@ crude <- islh_join_denominator(hsda_cases, hsda_population, by = "hsda") |>
   )
 
 crude |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)))
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 ```
 
-Read each row as that area's cases in its population, expressed per 100,000
-people, with the chosen Poisson interval. Counts may exceed the denominator
-when the numerator contains repeat events and the denominator is person-time.
+Read each row as that area's cases per 100,000 people, with a Poisson
+interval. A count can be larger than its denominator when one person can have
+several events.
 
 The interval treats the count as Poisson and the population as fixed. It
-describes the uncertainty in the rate of *reported* cases under that model,
-not the rate of infection, and it is too narrow when cases cluster, as they do
-in an outbreak. The [intervals article](intervals.html#what-the-interval-assumes)
+describes the uncertainty in the rate of *reported* cases under that model, not
+the rate of infection, and it is too narrow when cases cluster, as they do in
+an outbreak. The [intervals article](intervals.html#what-the-interval-assumes)
 explains these assumptions.
 
 `method` records which interval each row actually used. The default,
 `method = "auto"`, takes the exact interval for counts below 10 and Byar's
 approximation from 10 upwards. Set `method` explicitly when a release has to
-match a published series that used one method throughout. The result also
-carries `conf` and `per`, so a saved table records how it was calculated.
+match a published series that used one method throughout. The function also
+returns `conf`, the confidence level, and `per`. Keep them in a saved table to
+record how the rate was calculated.
 
 ## Proportions and percentages
 
@@ -379,7 +399,7 @@ islh_outbreak |>
   mutate(
     islh_proportion(admitted, cases, per = 100) |>
       select(proportion, lower, upper),
-    across(c(proportion, lower, upper), \(x) round(x, 1))
+    across(c(proportion, lower, upper), function(x) round(x, 1))
   )
 ```
 
@@ -414,10 +434,16 @@ missing an age band, cannot give a wrong rate.
 
 `islh_standard_population()` returns a published standard in the bands you
 ask for. There is no default: use the standard your comparison series uses.
-The case and population figures below are illustrative.
+The case and population figures below are made up.
 
 ```{r standardized-rate}
-standard <- islh_standard_population("canada_2011", age_breaks = c(0, 20, 45, 65))
+# The age groups below are plain text, so make the standard's text too.
+standard <- islh_standard_population(
+  "canada_2011",
+  age_breaks = c(0, 20, 45, 65)
+) |>
+  mutate(age_group = as.character(age_group))
+
 standard |>
   select(age_group, population, weight)
 
@@ -431,11 +457,11 @@ age_population <- tibble(
 )
 
 dsr <- islh_dsr_joined(
-  age_cases,
-  age_population,
-  standard |> mutate(age_group = as.character(age_group)),
+  events = age_cases,
+  population = age_population,
+  standard = standard,
   by = "age_group",
-  standard_id = standard$standard_id[1]
+  standard_id = "canada_2011"
 )
 dsr |>
   select(cases, population, rate, lower, upper) |>
@@ -445,9 +471,10 @@ dsr |>
 The returned `population` is the total observed denominator. The standard
 population is converted to weights and is not added to the result.
 `standard_id` records which standard was used. `method = "gamma"` uses the
-Fay-Feuer interval (Fay and Feuer 1997); `"normal"` is available for
-comparison with analyses that explicitly require it. `islh_dsr()` takes the
-same inputs as vectors already in stratum order.
+Fay-Feuer interval (Fay and Feuer 1997) and is the default; use `"normal"`
+only to match an analysis that requires it. `islh_dsr()` does the same
+calculation when the cases, population and standard are already columns of one
+table.
 
 The Fay-Feuer interval is conservative by design: it usually covers more often
 than its stated level. Tools built on Dobson's method, such as the Fingertips
@@ -460,13 +487,14 @@ stratum's share of the estimated variance:
 ```{r dsr-detail}
 islh_dsr_detail(dsr) |>
   mutate(
-    across(c(rate, contribution), \(x) round(x, 1)),
-    across(c(weight, variance_share), \(x) round(x, 2))
+    across(c(rate, contribution), function(x) round(x, 1)),
+    across(c(weight, variance_share), function(x) round(x, 2))
   )
 ```
 
-Here the two oldest bands carry more than 80% of the variance, because their
-rates are highest and their populations are smaller.
+Here the two oldest bands carry more than 80% of the variance. Their rates
+are the highest, so they hold most of the cases and make up most of the
+standardized rate.
 
 The variance is not the whole story of the interval's width. Fay and Feuer's
 upper limit also adds the largest weight per person of any stratum. A stratum
@@ -476,17 +504,22 @@ great deal. Below, three equally weighted strata hold 0, 30 and 60 cases; only
 the size of the empty stratum changes:
 
 ```{r empty-stratum}
-tibble(empty_stratum_population = c(20000, 2000, 200)) |>
-  reframe(
-    islh_dsr(
-      cases = c(0, 30, 60),
-      population = c(empty_stratum_population, 20000, 20000),
-      std_population = c(1, 1, 1)
-    ) |>
-      select(rate, lower, upper),
-    .by = empty_stratum_population
-  ) |>
-  mutate(across(c(rate, lower, upper), \(x) round(x, 1)))
+rate_with_empty_stratum <- function(empty_population) {
+  islh_dsr(
+    cases = c(0, 30, 60),
+    population = c(empty_population, 20000, 20000),
+    std_population = c(1, 1, 1)
+  )
+}
+
+bind_rows(
+  rate_with_empty_stratum(20000),
+  rate_with_empty_stratum(2000),
+  rate_with_empty_stratum(200)
+) |>
+  mutate(empty_population = c(20000, 2000, 200)) |>
+  select(empty_population, rate, lower, upper) |>
+  mutate(across(c(rate, lower, upper), function(x) round(x, 1)))
 ```
 
 The rate and the lower limit do not move, while the upper limit nearly
@@ -495,10 +528,11 @@ quadruples. So read `weight` and `population` in the detail as well as
 also help, at the cost described in the workflow above. Apply any such choice
 the same way to every rate being compared.
 
-Standardization answers one question: would two populations differ if they
-had the same age structure? In the example below, both areas have exactly the
-same rate in every age band. Area B is older, so its crude rate is higher, but
-the standardized rates are identical:
+Standardization answers one question: would two populations' rates differ if
+they had the same age structure? In the example below, both areas have exactly
+the same rate in every age band. Area B is older, so its crude rate is higher,
+but the standardized rates are identical. Here `islh_dsr()` works inside
+`summarise()`, because everything it needs is in one table:
 
 ```{r same-risk}
 same_risk <- tibble(
@@ -510,21 +544,18 @@ same_risk <- tibble(
   pivot_longer(c(area_a, area_b), names_to = "area", values_to = "population") |>
   mutate(cases = round(population * rate_per_person))
 
-area_rates <- function(this_area) {
-  area <- same_risk |> filter(area == this_area)
-  islh_dsr_joined(
-    area |> select(age_group, cases),
-    area |> select(age_group, population),
-    standard |> mutate(age_group = as.character(age_group)),
-    by = "age_group",
-    standard_id = standard$standard_id[1]
+same_risk |>
+  left_join(
+    standard |> select(age_group, standard_population = population),
+    by = "age_group"
   ) |>
-    transmute(crude = cases / population * 1e5, standardized = rate)
-}
-
-tibble(area = c("area_a", "area_b")) |>
-  reframe(area_rates(area), .by = area) |>
-  mutate(across(c(crude, standardized), \(x) round(x, 1)))
+  summarise(
+    crude = sum(cases) / sum(population) * 100000,
+    islh_dsr(cases, population, standard_population) |>
+      select(standardized = rate),
+    .by = area
+  ) |>
+  mutate(across(c(crude, standardized), function(x) round(x, 1)))
 ```
 
 A crude rate is still the right number for planning services, because it
@@ -533,8 +564,8 @@ one a comparison uses.
 
 ## Suppress small cells
 
-There is deliberately no default threshold. Supply the approved rule for the
-specific release.
+There is no default threshold, on purpose. Give the approved rule for your
+release. The threshold of 5 below is only an example.
 
 ```{r suppress-vector}
 counts <- c(0, 3, 5, 17, 42)
@@ -568,8 +599,9 @@ islh_suppress_table(
 ```
 
 A rate or confidence limit calculated from a hidden count gives the count
-away: multiply the rate by the population and it is back. `linked` hides
-those columns in the same rows:
+away: multiply the rate by its denominator and the count is back. `linked`
+hides those columns in the same rows. Here the rate is admissions per 100
+cases:
 
 ```{r linked-suppression}
 area_counts |>
@@ -581,9 +613,8 @@ area_counts |>
   )
 ```
 
-Linked cells become `NA` and keep the column numeric. Set `linked_label` to
-show a neutral label instead. Either way, the audit records them with the
-reason `"linked"`.
+Linked cells become `NA`, so the column stays numeric. Set `linked_label` to
+show a label such as "Suppressed" instead.
 
 Complementary suppression can hide a second cell when one hidden value could
 be recovered from a visible total:
@@ -598,9 +629,9 @@ islh_suppress_table(
 )
 ```
 
-By default the complementary rule looks at the whole column, which is right
-for a table carrying one overall total. Where a table is subtotalled, name the
-subtotal columns with `by` so the rule runs inside each block:
+By default, this rule looks at the whole column, which is right for a table
+with one overall total. If your table has a subtotal for each group, name the
+group column in `by`, so the rule runs within each group:
 
 ```{r grouped-suppression}
 by_authority <- tibble(
@@ -621,33 +652,36 @@ hidden <- islh_suppress_table(
 hidden
 ```
 
-Column-wide, two cells are small and the arithmetic already fails to close.
-Within each authority there is exactly one hidden cell, which a reader recovers
-by subtracting from that authority's subtotal, so a second cell goes in each.
+Without `by`, only the two small counts, 2 and 4, would be hidden, because
+two hidden cells protect each other when the only total is the overall one.
+But each authority also has its own subtotal and only one small count. A
+reader could subtract the visible count from the subtotal to find it, so the
+second count in each authority is hidden too.
 
 `islh_suppression_audit()` reports what was hidden and why, so a reviewer can
-confirm the rule fired where it should have:
+confirm the rule worked where it should have. `row` is the row number in the
+table:
 
 ```{r suppression-audit}
 islh_suppression_audit(hidden)
 ```
 
-Keep the audit internal. It records no counts, but the reasons still say
-something about the hidden values: a cell marked `"small"` is known to be at or
-below the threshold. Publishing the audit, or a table that still carries it,
-narrows what a reader can infer.
+Keep the audit inside the team. It holds no counts, but its reasons are clues:
+a cell marked `"small"` must be at or below the threshold. A reader who has
+the audit, or a table that still carries it, can guess the hidden values more
+closely.
 
 ### Share a copy, not the working object
 
-A result from this package is a working object. Besides the columns you see, it
-can carry the suppression audit, the stratum counts behind a standardized rate
-and the calendar settings of a count table. A printed table or a CSV of chosen
-columns leaves those out, but an R object saved with `saveRDS()` keeps them.
+A table from this package can hold more than the columns you see. R lets a
+table carry extra information, called attributes, and the package uses them
+for the suppression audit, the age-group counts behind a standardized rate and
+the calendar settings of a count table. A printed table or a CSV file leaves
+them out, but a file saved with `saveRDS()` keeps them.
 
-`islh_suppress_table()` already removes stratum detail, because stratum counts
-can reveal a hidden total. The audit stays, for your reviewers.
-`islh_release_copy()` makes the copy to share: only the columns you name, and
-none of the package's working information.
+`islh_release_copy()` makes the copy to share. It has only the columns you
+name, and none of the extra information. `attributes()` shows what is left:
+the column names, row numbers and class that every data frame has.
 
 ```{r release-copy}
 audit <- islh_suppression_audit(hidden)
@@ -658,9 +692,9 @@ names(attributes(released))
 
 Keep `hidden` and `audit` with your working notes, and share `released`.
 
-This helper works independently within each selected column. It does not prove
-that a multidimensional or linked release is protected. Use `linked` for
-rates, percentages and confidence limits calculated from a suppressed count.
+`islh_suppress_table()` checks each column you select on its own. It cannot
+tell whether a hidden count could be worked out from another column, or from
+another table you have published. Check that yourself before a release.
 
 Keep suppression separate from missing data and from precision. Without a
 `label`, a suppressed cell and a missing value are both `NA`, so mark
@@ -674,9 +708,10 @@ still too imprecise to compare.
 islh_round_base(c(0, 2, 3, 7, 12, 43), base = 5)
 ```
 
-Deterministic rounding returns the same values each time. Random rounding is
-unbiased over repeated use but varies between runs. Set a seed, round once and
-save the released values:
+This rounds to the nearest 5 and gives the same values each time. Random
+rounding goes up or down by chance, so that rounded values are right on
+average, but they change from run to run. Set a seed, round once and save the
+released values:
 
 ```{r random-rounding}
 set.seed(42)
@@ -686,9 +721,9 @@ islh_round_base(c(2, 3, 7, 12), base = 5, method = "random")
 ## Compare with an existing report
 
 Before a new R output replaces a legacy report or a dashboard, check that the
-two agree. `islh_compare_outputs()` lines the tables up on their keys and
-returns one row for every value that differs, plus rows only one table has.
-No rows means full agreement.
+two agree. `islh_compare_outputs()` matches the rows of the two tables, here by
+HSDA. It returns one row for every value that differs, plus rows only one
+table has. No rows means full agreement.
 
 ```{r compare-outputs}
 r_output <- crude |>
@@ -710,10 +745,10 @@ compare counts and rates in separate calls.
 
 ## Population and geography data
 
-The BC Data Catalogue helpers require a network request and are documented in
-[BC population and geography data](bcdata.html). That article shows the exact
-returned columns, representative output, a checked join and troubleshooting
-for unmatched rows.
+`islh_bc_population()` and `islh_bc_geography()` download data from the BC
+Data Catalogue, so they need an internet connection.
+[BC population and geography data](bcdata.html) shows what they return, how to
+join the two safely and what to do when rows do not match.
 
 Use `islandbrand` after the calculation when the result needs an Island Health
 figure, table or Quarto report.

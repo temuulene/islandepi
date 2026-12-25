@@ -14,28 +14,41 @@ knitr::opts_chunk$set(
   message = FALSE,
   warning = FALSE
 )
+```
+
+`islandepi` downloads population estimates and map boundaries from the BC Data
+Catalogue. It always uses the same catalogue records, and it gives the two
+kinds of data matching area codes, so you can join them.
+
+```{r packages}
 library(dplyr)
 library(islandepi)
 ```
 
-`islandepi` provides a controlled access layer around the BC Data Catalogue.
-Permanent record and resource identifiers are pinned in the package, downloaded
-objects use consistent join keys, and no request is made when the package loads.
+The downloads need an internet connection and the bcdata package, and the
+boundaries also need sf. The download examples on this page are shown without
+running them. The others use a small copy of the data that comes with
+`islandepi`.
 
-## Confirm the pinned sources
+## See where the data come from
 
-`islh_bc_sources()` does not make a network request. It lists the exact
-catalogue records and resources the package will use.
+`islh_bc_sources()` lists the catalogue records the package uses. It does not
+download anything.
 
 ```{r sources}
-islh_bc_sources()
+islh_bc_sources() |>
+  select(source_type, geography, record_id)
 ```
+
+`record_id` is the catalogue's own code for the record. The full table also has
+`catalogue_url`, the web page for each record, which
+you can cite in a report.
 
 ## Population denominators
 
-The population helper supports Local Health Areas and Health Service Delivery
-Areas. It reshapes one-year ages into the same age bands used by
-`islh_age_group()`.
+`islh_bc_population()` covers local health areas (LHAs) and health service
+delivery areas (HSDAs). It adds up single years of age into the same age bands
+as `islh_age_group()`.
 
 ```{r download-population, eval=FALSE}
 island_lha_codes <- c(
@@ -53,15 +66,13 @@ lha_population <- islh_bc_population(
 )
 ```
 
-`expected_codes` comes from your own roster, not from the download. If BC
-Stats renames, merges or drops a local health area, the request stops and
-names the missing code, rather than letting a later join quietly lose the
-area. The resource holds estimates up to the latest year and projections after
-it; `estimate_type` says which you mean.
+`expected_codes` is your own list of the areas you need. If BC Stats merges or
+drops a local health area, the download stops and names the missing code, so a
+later join cannot quietly lose the area. The catalogue holds estimates for past
+years and projections for future ones; `estimate_type` says which you want.
 
-Female and male rows are returned separately. Summing them produces a total
-without double counting. Alternatively, request `sex = "T"` on its own when
-the catalogue total is required.
+Female and male rows are returned separately, and adding them gives the total.
+If you only need the total, ask for `sex = "T"`.
 
 ### What the estimates describe
 
@@ -71,28 +82,29 @@ a period that crosses two years, such as a respiratory season from September
 to April, either use the year that holds most of the period or average the
 two years, and say which in the release. For a period shorter than a year, say
 the rate is for that period, as the [Getting started](islandepi.html) article
-does for an 18-week window, or convert the population to person-time.
+does for an 18-week window, or multiply the population by the length of the
+period in years to get person-years.
 
 BC Stats labels the sex column `Gender`, with the categories `F` and `M`;
-`islh_bc_population()` names it `sex`. For every area the two sum to the
-published total, `T`. That is the catalogue's definition, not necessarily the
-one in your case data. Before calculating rates by sex, check how the line
-list records sex or gender, and how it codes people who are neither `F` nor
-`M` or whose value is missing. Cases in a category the denominator does not
-have cannot go into a sex-specific rate, so report how many there are.
+`islh_bc_population()` names it `sex`. For every area the two add up to the
+published total, `T`. Your case data may define sex or gender differently.
+Before calculating rates by sex, check how the line list records sex or gender,
+and how it codes people who are neither `F` nor `M` or whose value is missing.
+Cases in a category the denominator does not have cannot go into a sex-specific
+rate, so report how many there are.
 
-### The shape of an extract
+### What the table looks like
 
-The downloaded object has eight columns: `geography`, `geography_code`,
+The downloaded table has eight columns: `geography`, `geography_code`,
 `geography_name`, `year`, `estimate_type`, `sex`, `age_group` and
 `population`. For examples and teaching, the package also holds a saved copy
 of the 2025 estimates for Island Health's 14 local health areas,
 `islh_lha_population`. It has the same columns, except that `hsda` takes the
-place of `geography`, and it needs no network request. Use a fresh download
-for a report.
+place of `geography`. Use a fresh download for a report.
 
 To keep the example short, it takes two local health areas and the first
-three five-year age bands, ages 0 to 14:
+three five-year age bands, ages 0 to 14. The age groups are in order, so
+`<=` works on them:
 
 ```{r population-shape}
 population_example <- islh_lha_population |>
@@ -100,13 +112,15 @@ population_example <- islh_lha_population |>
     geography_name %in% c("Greater Victoria", "Western Communities"),
     age_group <= "10-14"
   )
-population_example
+
+population_example |>
+  select(geography_code, geography_name, year, sex, age_group, population)
 ```
 
 Summing over sex and age group gives one denominator per area, but only for
 the ages present. Check which bands a sum covers before you name it. Here the
-sum is the population aged 0 to 14, not the total population, and the object
-is named to say so:
+sum is the population aged 0 to 14, not the total population, so the table's
+name says so:
 
 ```{r population-total}
 population_example |>
@@ -120,15 +134,15 @@ population_0_14 <- population_example |>
 population_0_14
 ```
 
-Use a denominator like this only with a numerator restricted to the same ages,
-such as cases aged 0 to 14. An all-ages rate needs the sum over every age band
-of the full extract.
+Use a denominator like this only with cases of the same ages, 0 to 14. A rate
+for all ages needs the sum over every age band.
 
 ## Health-geography boundaries
 
-The geography helper supports health authorities, HSDAs, LHAs and CHSAs. It
-returns an `sf` object in BC Albers by default and limits the result to Island
-Health.
+`islh_bc_geography()` covers health authorities, HSDAs, LHAs and community
+health service areas (CHSAs). It returns an `sf` object, which is a data frame
+with a column of map shapes. By default it keeps only Island Health's areas and
+uses BC Albers, the standard map projection for the province.
 
 ```{r download-boundaries, eval=FALSE}
 lha_boundaries <- islh_bc_geography("lha")
@@ -140,34 +154,36 @@ bc_chsa <- islh_bc_geography("chsa", health_authority = NULL)
 `health_authority = "Island Health"` and `"Vancouver Island"` select the same
 catalogue records.
 
-The returned object contains these analysis columns plus its `sf` geometry:
+The table has these columns:
 
 | Column | Meaning | Example |
 |---|---|---|
-| `geography` | Stable geography type | `"lha"` |
-| `geography_code` | Zero-padded join key | `"414"` |
-| `geography_name` | Display name | `"Southern Gulf Islands"` |
-| `health_authority_name` | Catalogue authority name | `"Vancouver Island"` |
-| `geometry` | Boundary in the requested CRS | `MULTIPOLYGON` |
+| `geography` | Type of area | `"lha"` |
+| `geography_code` | Area code, stored as text | `"414"` |
+| `geography_name` | Area name | `"Southern Gulf Islands"` |
+| `health_authority_name` | Health authority, as the catalogue names it | `"Vancouver Island"` |
+| `geometry` | The area's boundary, for drawing maps | `MULTIPOLYGON` |
 
-The catalogue boundaries are detailed. For a report map, simplify them with
-`rmapshaper::ms_simplify(keep_shapes = TRUE)` rather than the
-`simplify_tolerance` argument, so neighbouring areas keep a shared border
-instead of opening slivers between them. For a map that works offline,
-`islandbrand::islh_example_lha()` returns a simplified copy of the 14 Island
-Health LHAs with 2025 populations.
+The catalogue boundaries are very detailed, which makes maps slow to draw. For
+a report map, simplify them with `ms_simplify(keep_shapes = TRUE)` from the
+rmapshaper package. It keeps neighbouring areas touching. The
+`simplify_tolerance` argument is quicker but can leave thin gaps between them.
+If you only need an example map, `islh_example_lha()` from islandbrand returns a
+simplified copy of the 14 Island Health LHAs with 2025 populations, without a
+download.
 
 ## A checked population join
 
-Use the standardized geography type and code for a transparent join. The
-population resource covers all of BC, while the boundary helper defaults to
-Island Health. Extra population rows are therefore expected to be discarded.
-The one-to-one relationship still rejects duplicate geography codes.
+Join the two tables by area type and code, with the boundaries on the left.
+The population data cover all of BC and the boundaries only Island Health, so
+the join drops the population of areas elsewhere in BC, as it should.
+`relationship = "one-to-one"` stops the join if an area appears twice in either
+table, and the last step stops if any boundary has no population.
 
 ```{r checked-live-join, eval=FALSE}
 lha_extract <- islh_bc_population("lha", years = 2025, sex = "T")
-lha_source <- attr(lha_extract, "bcdata_source")
 
+# One row per area, summed over the age bands.
 lha_total <- lha_extract |>
   summarise(
     population = sum(population),
@@ -180,8 +196,7 @@ lha_map_data <- left_join(
   lha_boundaries,
   lha_total,
   by = join_by(geography, geography_code),
-  relationship = "one-to-one",
-  na_matches = "never"
+  relationship = "one-to-one"
 )
 
 if (anyNA(lha_map_data$population)) {
@@ -189,14 +204,10 @@ if (anyNA(lha_map_data$population)) {
 }
 ```
 
-Use the boundary object on the left of the join. Population data cover all of
-BC, while the default boundaries contain only Island Health. A join that
-requires every population row to match will therefore fail by design.
-
-For a table of counts rather than boundaries, `islh_join_denominator()` makes
-the same checks in one step. It stops if any count has no denominator, if the
-denominator table has more than one row per key, or if a code is text in one
-table and a number in the other:
+For a table of counts, `islh_join_denominator()` makes the same checks in one
+step. It stops if any count has no denominator, if the denominator table has
+more than one row for an area, or if a code is text in one table and a number in
+the other:
 
 ```{r checked-example-join}
 cases_0_14 <- tibble(
@@ -212,63 +223,57 @@ cases_0_14 |>
   )
 ```
 
-The case counts are illustrative. When the join stops, check
-code padding, geography type, year and estimate type before calculating.
-Population rows with no matching count, such as the rest of BC, are reported
-in a message, since a stratum with zero cases still belongs in a rate.
+The case counts are made up. When the join stops, check that both tables use
+the same type of area, year and estimate type, and that codes are text in both.
 
-Read the `bcdata_source` attribute immediately after download, or use
-`islh_bc_sources()`, to record catalogue provenance. Attributes may be dropped
-by later data transformations, so persist source metadata explicitly when it
-must travel with an analytical extract.
+A message says how many population rows had no matching count. Check whether any
+of them are areas with no cases. The join leaves those out, so add them to your
+counts, with a zero, before the join.
 
-## Reproducible extracts
+## Save the data you used
 
-The download functions retrieve current catalogue content. `islh_lha_population`
-is a fixed copy for examples, not a substitute. The pinned record and resource
-identifiers say where the data came from, but not which version: BC Stats revises estimates, and a later
-download of the same resource can differ. For a governed analysis, save the
-retrieved object in the project with its retrieval date and source metadata,
-and read the saved copy from then on:
+The download functions always get the catalogue's current data. BC Stats
+revises its estimates, so the same download can give different numbers next
+year. For a report you may need to run again, save the data in the project with
+the date and the source, and read the saved copy from then on.
+
+The download functions attach the source to the table as an attribute, which is
+extra information that does not show when you print it. `attr()` reads it. Do
+this right after the download, because later steps such as `summarise()` can
+drop it:
 
 ```{r save-extract, eval=FALSE}
-extract <- list(
+saved <- list(
   population = lha_population,
   source = attr(lha_population, "bcdata_source"),
-  retrieved = Sys.Date()
+  downloaded = Sys.Date()
 )
-saveRDS(extract, "data/lha-population-2025-estimates.rds")
+saveRDS(saved, "data/lha-population.rds")
 
-# Later, and in every re-run of the report:
-extract <- readRDS("data/lha-population-2025-estimates.rds")
-lha_population <- extract$population
+# Later, and every time you run the report again:
+saved <- readRDS("data/lha-population.rds")
+lha_population <- saved$population
 ```
 
-Re-run the retrieval only when the analysis protocol permits the denominator
-or geography version to change.
+Download again only when you mean to update the population or the boundaries.
 
-Geography codes alone do not make two periods comparable. Local health area
+Matching area codes do not make two periods comparable. Local health area
 boundaries are redrawn from time to time, and a code can describe a different
-area after a redraw. A historical numerator and a current boundary file need
-the same geography vintage, or a documented crosswalk between them.
+area after a redraw. Use case data and boundaries from the same version of the
+areas, or a documented table that converts one version to the other.
 
-If a request fails on a health-authority network, verify that
-`catalogue.data.gov.bc.ca` is reachable through the configured proxy. The
-package does not modify `bcdata` internals or bypass its connectivity checks.
+If a download fails on the Island Health network, check that you can open
+`catalogue.data.gov.bc.ca` in a browser. If you cannot, ask IT for access.
 
 ## Common questions
 
-**Why did requesting `sex = "T"` still return F and M rows?** Update
-`islandepi` and restart R so the installed namespace matches the current
-package. Then inspect `unique(result$sex)`.
+**Why are there more areas in the population data than in the boundaries?** The
+population data cover all of BC. By default, the boundaries cover only Island
+Health.
 
-**Why are there more population areas than boundaries?** Population resources
-cover the province. The default boundary query filters to Island Health.
+**Why did the one-to-one join stop with an error?** The population table has one
+row for each age group and sex, so each area appears many times. Sum it to one
+row per area first, as shown above, over every age band you want to include.
 
-**Why did a one-to-one join reject the data?** Population output has one row
-per age group and sex. Aggregate to one row per geography first, as shown
-above, summing over every age band you mean to include.
-
-**How do I reproduce a published map later?** Save the downloaded objects,
-their `bcdata_source` attributes and the extraction date in the analysis
-project.
+**How do I make the same map again later?** Save the downloaded tables, their
+source and the download date in the project, as shown above.

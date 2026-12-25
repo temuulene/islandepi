@@ -69,12 +69,17 @@ line_list <- as_tibble(islh_outbreak) |>
 
 ## Write the rules
 
-An *agent* holds the rules, and `interrogate()` runs them. Putting both in a
+In pointblank, an *agent* holds the rules, and `interrogate()` runs them. Each
+line below adds one kind of rule, and most names say what they check:
+`col_vals_not_null()` checks for missing values, `col_vals_gte()` checks for
+"greater than or equal to", and `col_vals_lte()` for "less than or equal to".
+`vars()` tells a rule to compare with another column. Putting everything in a
 function means every extract is checked in the same way:
 
 ```{r rules}
 check_line_list <- function(data, extract_date, keep_records = FALSE) {
   # A broken rule warns, unless the rule says that it stops the run.
+  # The 1 means that a single failure is enough.
   warn <- action_levels(warn_at = 1)
   stop_run <- action_levels(stop_at = 1)
 
@@ -122,9 +127,12 @@ checked <- check_line_list(line_list, extract_date = as.Date("2026-03-31"))
 checked
 ```
 
-`UNITS` is the number of values checked. `PASS` and `FAIL` give the number and
-the share that passed and failed. A filled circle under `W` marks a rule that
-warned, and one under `S` marks a rule that should stop the run.
+`UNITS` is the number of checks a rule made: one per row, or 1 when the rule is
+about a whole column. `PASS` and `FAIL` give the number and the share that
+passed and failed. A filled circle under `W` marks a rule that warned, and one
+under `S` marks a rule that should stop the run. The coloured bar on the left
+shows the same: green for passed, yellow for a warning and red for stop. On a
+narrow screen, scroll the table sideways to see every column.
 
 The same results are available as a table, for a log or a short summary:
 
@@ -132,14 +140,17 @@ The same results are available as a table, for a log or a short summary:
 rule_results <- get_agent_report(checked, display_table = FALSE)
 
 rule_results |>
-  filter(n_pass < units) |>
-  transmute(rule = type, column = columns, failed = units - n_pass)
+  mutate(failed = units - n_pass) |>
+  filter(failed > 0) |>
+  select(rule = type, column = columns, failed)
 ```
 
 ## Find the records
 
 To see which records failed, run the checks again with
-`keep_records = TRUE`. Each rule then keeps a copy of the rows that failed it:
+`keep_records = TRUE`. Each rule then keeps a copy of the rows that failed it.
+`get_data_extracts()` returns those rows for one rule, chosen by its number in
+the report, `i`:
 
 ```{r extracts}
 with_records <- check_line_list(
@@ -170,13 +181,16 @@ publish that version.
 
 ## Stop before the analysis
 
-Put a check between reading the data and using it. Because the rules that stop
-the run are marked, the script can tell the two kinds apart:
+Put a check between reading the data and using it. In the table of results,
+column `S` is `TRUE` for a rule that should stop the run, and `eval` is `"OK"`
+when the rule could run at all. This function stops with an error if either one
+shows a problem:
 
 ```{r gate}
 stop_if_unusable <- function(agent) {
   results <- get_agent_report(agent, display_table = FALSE)
   # A rule that could not run, such as one on a missing column, counts too.
+  # S is missing for rules that only warn, so `%in%` treats those as FALSE.
   broken <- results |>
     filter(S %in% TRUE | eval != "OK")
   if (nrow(broken) > 0) {
@@ -186,7 +200,6 @@ stop_if_unusable <- function(agent) {
       call. = FALSE
     )
   }
-  invisible(agent)
 }
 ```
 
@@ -219,8 +232,8 @@ Every record can be valid while the file as a whole is wrong: half the records
 missing, or a file loaded twice under new IDs. Comparing counts with an
 expected range catches this.
 
-`islh_seasons` holds simulated weekly counts for earlier seasons. Here, the upper
-limit for each area is its busiest week in those seasons:
+`islh_seasons` holds simulated weekly counts for earlier seasons. Here, the
+upper limit for each area is its busiest week in those seasons:
 
 ```{r limits}
 limits <- islh_seasons |>
